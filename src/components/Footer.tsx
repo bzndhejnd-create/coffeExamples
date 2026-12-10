@@ -1,7 +1,12 @@
 import React from 'react';
+import { Monitor } from 'lucide-react';
 import { SEMEY_BRANCHES } from '../data/menuData';
 
-export const Footer: React.FC = () => {
+interface FooterProps {
+  onOpenBarista: () => void;
+}
+
+export const Footer: React.FC<FooterProps> = ({ onOpenBarista }) => {
   return (
     <footer className="bg-[#111817] text-white/80 pt-14 pb-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-8">
@@ -24,6 +29,13 @@ export const Footer: React.FC = () => {
               Самый лучший кофе в городе. Зёрна собственной обжарки, авторские напитки
               и десерты. Сделано с любовью в Семее.
             </p>
+            <button
+              onClick={onOpenBarista}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-[#0A665C] text-xs font-bold text-white transition-colors cursor-pointer"
+            >
+              <Monitor className="w-3.5 h-3.5 text-[#6EE7C8]" />
+              Вход для персонала (MONACO POS)
+            </button>
           </div>
 
           {/* Navigation */}

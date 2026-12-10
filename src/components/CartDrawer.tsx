@@ -11,10 +11,15 @@ import {
   Store,
   Truck,
   Sparkles,
+  ExternalLink,
+  ChefHat,
+  BellRing,
+  Clock,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { calculateOrderTotals, useOrders } from '../context/OrderContext';
 import { SEMEY_BRANCHES, formatPrice } from '../data/menuData';
-import { DeliveryMethod, OrderFormData } from '../types/menu';
+import { DeliveryMethod, OrderFormData, PaymentMethod } from '../types/menu';
 
 type DrawerStep = 'cart' | 'checkout' | 'success';
 
@@ -26,10 +31,13 @@ export const CartDrawer: React.FC = () => {
     updateQuantity,
     removeFromCart,
     clearCart,
-    totalPrice,
   } = useCart();
 
+  const { placeOrder, activeCustomerOrder } = useOrders();
+
   const [step, setStep] = useState<DrawerStep>('cart');
+  const [submitting, setSubmitting] = useState(false);
+  const [lastOrderNumber, setLastOrderNumber] = useState<string>('');
   const [submittedBranch, setSubmittedBranch] = useState<string>(SEMEY_BRANCHES[0].address);
   const [submittedMethod, setSubmittedMethod] = useState<DeliveryMethod>('pickup');
   const [formData, setFormData] = useState<OrderFormData>({
@@ -38,9 +46,11 @@ export const CartDrawer: React.FC = () => {
     branch: SEMEY_BRANCHES[0].address,
     comment: '',
     deliveryMethod: 'pickup',
+    paymentMethod: 'kaspi',
   });
 
   const hasDesserts = items.some((item) => item.category === 'Десерты');
+  const { subtotal, discount, total, eveningApplied } = calculateOrderTotals(items);
 
   const handleClose = () => {
     closeCart();
@@ -51,8 +61,15 @@ export const CartDrawer: React.FC = () => {
     }, 300);
   };
 
-  const handleSubmitOrder = (e: React.FormEvent) => {
+  const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (items.length === 0 || submitting) return;
+
+    setSubmitting(true);
+    const created = await placeOrder(items, formData);
+    setSubmitting(false);
+
+    setLastOrderNumber(created.orderNumber);
     setSubmittedBranch(formData.branch);
     setSubmittedMethod(formData.deliveryMethod);
     clearCart();
@@ -63,8 +80,11 @@ export const CartDrawer: React.FC = () => {
       branch: SEMEY_BRANCHES[0].address,
       comment: '',
       deliveryMethod: 'pickup',
+      paymentMethod: 'kaspi',
     });
   };
+
+  const liveStatus = activeCustomerOrder?.status ?? 'new';
 
   return (
     <AnimatePresence>
@@ -102,7 +122,7 @@ export const CartDrawer: React.FC = () => {
                 <h2 className="text-xl font-extrabold text-[#111817]">
                   {step === 'cart' && 'Корзина'}
                   {step === 'checkout' && 'Оформление заказа'}
-                  {step === 'success' && 'Заказ оформлен'}
+                  {step === 'success' && `Заказ ${lastOrderNumber}`}
                 </h2>
               </div>
               <button
@@ -144,7 +164,9 @@ export const CartDrawer: React.FC = () => {
                       {hasDesserts && (
                         <div className="flex items-center gap-2.5 bg-[#E5A91D]/20 border border-[#E5A91D]/50 text-[#111817] px-4 py-3 rounded-2xl text-xs font-semibold">
                           <Sparkles className="w-4 h-4 text-[#0A665C] shrink-0" />
-                          После 20:00 на десерты действует скидка 10%
+                          {eveningApplied
+                            ? `Применена вечерняя скидка 10% на десерты (-${formatPrice(discount)})`
+                            : 'После 20:00 на десерты автоматически действует скидка 10%'}
                         </div>
                       )}
 
@@ -258,30 +280,63 @@ export const CartDrawer: React.FC = () => {
                     </div>
                   </div>
 
-                  {formData.deliveryMethod === 'pickup' && (
-                    <div>
-                      <label
-                        htmlFor="order-branch"
-                        className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
-                      >
-                        Филиал в Семее
-                      </label>
-                      <select
-                        id="order-branch"
-                        value={formData.branch}
-                        onChange={(e) =>
-                          setFormData((prev) => ({ ...prev, branch: e.target.value }))
-                        }
-                        className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm font-medium text-[#111817] focus:outline-none focus:border-[#0A665C]"
-                      >
-                        {SEMEY_BRANCHES.map((branch) => (
-                          <option key={branch.id} value={branch.address}>
-                            {branch.address}
-                          </option>
-                        ))}
-                      </select>
+                  <div>
+                    <label
+                      htmlFor="order-branch"
+                      className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
+                    >
+                      {formData.deliveryMethod === 'pickup'
+                        ? 'Филиал самовывоза в Семее'
+                        : 'Ближайший филиал отправки'}
+                    </label>
+                    <select
+                      id="order-branch"
+                      value={formData.branch}
+                      onChange={(e) =>
+                        setFormData((prev) => ({ ...prev, branch: e.target.value }))
+                      }
+                      className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm font-medium text-[#111817] focus:outline-none focus:border-[#0A665C]"
+                    >
+                      {SEMEY_BRANCHES.map((branch) => (
+                        <option key={branch.id} value={branch.address}>
+                          {branch.address}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2">
+                      Способ оплаты
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { value: 'kaspi', label: 'Kaspi QR' },
+                          { value: 'card', label: 'Картой' },
+                          { value: 'cash', label: 'Наличные' },
+                        ] as { value: PaymentMethod; label: string }[]
+                      ).map((opt) => {
+                        const active = formData.paymentMethod === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setFormData((prev) => ({ ...prev, paymentMethod: opt.value }))
+                            }
+                            className={`py-2.5 px-2 rounded-xl border text-xs font-extrabold transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[#111817] text-white border-[#111817]'
+                                : 'bg-white text-[#111817]/75 border-[#111817]/10 hover:border-[#0A665C]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
+                  </div>
 
                   <div>
                     <label
@@ -325,12 +380,13 @@ export const CartDrawer: React.FC = () => {
                       className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
                     >
                       {formData.deliveryMethod === 'delivery'
-                        ? 'Адрес доставки и комментарий'
+                        ? 'Адрес доставки и комментарий *'
                         : 'Комментарий (добавки, пожелания)'}
                     </label>
                     <textarea
                       id="order-comment"
                       rows={3}
+                      required={formData.deliveryMethod === 'delivery'}
                       placeholder={
                         formData.deliveryMethod === 'delivery'
                           ? 'Улица, дом, квартира и пожелания по заказу...'
@@ -350,41 +406,110 @@ export const CartDrawer: React.FC = () => {
                 <motion.div
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="h-full flex flex-col items-center justify-center text-center py-12 space-y-5"
+                  className="h-full flex flex-col items-center justify-center text-center py-8 space-y-5"
                 >
-                  <div className="w-20 h-20 rounded-full bg-[#0A665C]/15 flex items-center justify-center">
-                    <CheckCircle2 className="w-10 h-10 text-[#0A665C]" />
+                  <div className="w-18 h-18 rounded-full bg-[#0A665C]/15 flex items-center justify-center">
+                    <CheckCircle2 className="w-9 h-9 text-[#0A665C]" />
                   </div>
-                  <div className="space-y-2">
-                    <h3 className="text-2xl font-extrabold text-[#111817]">
+
+                  <div className="space-y-1.5">
+                    <span className="inline-block px-3 py-1 rounded-full bg-[#111817] text-[#6EE7C8] text-xs font-extrabold">
+                      Номер заказа: {lastOrderNumber}
+                    </span>
+                    <h3 className="text-2xl font-extrabold text-[#111817] pt-1">
                       Спасибо за заказ!
                     </h3>
                     <p className="text-sm text-[#111817]/75 max-w-xs mx-auto leading-relaxed">
-                      Мы уже начали его готовить ☕
-                      <br />
                       {submittedMethod === 'pickup'
-                        ? `Самовывоз: ${submittedBranch}`
-                        : 'Курьер свяжется с вами для подтверждения доставки.'}
+                        ? `Заказ передан бариста на филиал: ${submittedBranch}`
+                        : `Заказ передан в филиал (${submittedBranch}) для доставки.`}
                     </p>
                   </div>
-                  <button
-                    onClick={handleClose}
-                    className="mt-4 px-8 py-3.5 rounded-xl bg-[#0A665C] text-white text-sm font-bold hover:bg-[#074E46] transition-colors cursor-pointer"
-                  >
-                    Вернуться к меню
-                  </button>
+
+                  {/* Live Real-time Order Status Tracker */}
+                  <div className="w-full bg-white rounded-2xl p-4 border border-[#111817]/10 text-left space-y-3">
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#111817]/55">
+                      Живой статус заказа:
+                    </p>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <Clock className="w-4 h-4 text-[#0A665C]" />
+                        <span className="text-xs font-bold text-[#111817]">
+                          1. Отправлен на кассу кофейни
+                        </span>
+                      </div>
+                      <div
+                        className={`flex items-center gap-2.5 ${
+                          liveStatus === 'preparing' ||
+                          liveStatus === 'ready' ||
+                          liveStatus === 'completed'
+                            ? 'text-[#0A665C]'
+                            : 'text-[#111817]/35'
+                        }`}
+                      >
+                        <ChefHat className="w-4 h-4" />
+                        <span className="text-xs font-bold">
+                          2. Бариста готовит напитки
+                        </span>
+                      </div>
+                      <div
+                        className={`flex items-center gap-2.5 ${
+                          liveStatus === 'ready' || liveStatus === 'completed'
+                            ? 'text-emerald-600'
+                            : 'text-[#111817]/35'
+                        }`}
+                      >
+                        <BellRing className="w-4 h-4" />
+                        <span className="text-xs font-extrabold">
+                          3. Готов к выдаче!
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="w-full space-y-2.5 pt-2">
+                    <a
+                      href="/barista"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="w-full py-3.5 px-5 rounded-xl bg-[#111817] text-white text-xs sm:text-sm font-bold hover:bg-[#0A665C] transition-colors flex items-center justify-center gap-2"
+                    >
+                      Посмотреть заказ на экране бариста
+                      <ExternalLink className="w-4 h-4 text-[#6EE7C8]" />
+                    </a>
+
+                    <button
+                      onClick={handleClose}
+                      className="w-full py-3.5 px-5 rounded-xl bg-[#0A665C] text-white text-xs sm:text-sm font-bold hover:bg-[#074E46] transition-colors cursor-pointer"
+                    >
+                      Вернуться к меню
+                    </button>
+                  </div>
                 </motion.div>
               )}
             </div>
 
             {/* Footer */}
             {step === 'cart' && items.length > 0 && (
-              <div className="p-6 bg-white border-t border-[#111817]/8 space-y-4">
+              <div className="p-6 bg-white border-t border-[#111817]/8 space-y-3">
+                {discount > 0 && (
+                  <div className="flex items-center justify-between text-xs font-bold text-[#0A665C]">
+                    <span>Скидка 10% (десерты после 20:00)</span>
+                    <span>-{formatPrice(discount)}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-[#111817]/70">Итого к оплате</span>
-                  <span className="text-2xl font-extrabold text-[#111817]">
-                    {formatPrice(totalPrice)}
-                  </span>
+                  <div className="text-right">
+                    {discount > 0 && (
+                      <span className="text-xs line-through text-[#111817]/40 mr-2">
+                        {formatPrice(subtotal)}
+                      </span>
+                    )}
+                    <span className="text-2xl font-extrabold text-[#111817]">
+                      {formatPrice(total)}
+                    </span>
+                  </div>
                 </div>
                 <motion.button
                   whileTap={{ scale: 0.98 }}
@@ -397,20 +522,21 @@ export const CartDrawer: React.FC = () => {
             )}
 
             {step === 'checkout' && (
-              <div className="p-6 bg-white border-t border-[#111817]/8 space-y-4">
+              <div className="p-6 bg-white border-t border-[#111817]/8 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-[#111817]/70">Сумма заказа</span>
                   <span className="text-2xl font-extrabold text-[#111817]">
-                    {formatPrice(totalPrice)}
+                    {formatPrice(total)}
                   </span>
                 </div>
                 <motion.button
                   whileTap={{ scale: 0.98 }}
+                  disabled={submitting}
                   type="submit"
                   form="checkout-form"
-                  className="w-full py-4 rounded-xl bg-[#6EE7C8] text-[#111817] text-sm font-extrabold hover:bg-[#5adbb9] transition-colors shadow-lg cursor-pointer"
+                  className="w-full py-4 rounded-xl bg-[#6EE7C8] text-[#111817] text-sm font-extrabold hover:bg-[#5adbb9] transition-colors shadow-lg cursor-pointer disabled:opacity-60"
                 >
-                  Подтвердить заказ
+                  {submitting ? 'Отправка заказа...' : 'Подтвердить заказ'}
                 </motion.button>
               </div>
             )}
