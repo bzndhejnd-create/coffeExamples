@@ -243,6 +243,20 @@ export const saveCachedOrders = (orders: Order[]): void => {
   }
 };
 
+const buildSupabaseHeaders = (
+  anonKey: string,
+  extra?: Record<string, string>
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    apikey: anonKey,
+    ...extra,
+  };
+  if (anonKey.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${anonKey}`;
+  }
+  return headers;
+};
+
 export const fetchBaristaOrders = async (): Promise<{
   mode: SyncBackendMode;
   orders: Order[];
@@ -253,10 +267,7 @@ export const fetchBaristaOrders = async (): Promise<{
       const res = await fetch(
         `${sb.url}/rest/v1/orders?select=*&order=created_at.desc&limit=150`,
         {
-          headers: {
-            apikey: sb.anonKey,
-            Authorization: `Bearer ${sb.anonKey}`,
-          },
+          headers: buildSupabaseHeaders(sb.anonKey),
         }
       );
       if (res.ok) {
@@ -305,11 +316,9 @@ export const updateBaristaOrderStatus = async (
         `${sb.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}`,
         {
           method: 'PATCH',
-          headers: {
+          headers: buildSupabaseHeaders(sb.anonKey, {
             'Content-Type': 'application/json',
-            apikey: sb.anonKey,
-            Authorization: `Bearer ${sb.anonKey}`,
-          },
+          }),
           body: JSON.stringify({ status }),
         }
       );
@@ -347,10 +356,7 @@ export const clearArchivedOrders = async (currentOrders: Order[]): Promise<Order
         `${sb.url}/rest/v1/orders?status=in.(completed,cancelled)`,
         {
           method: 'DELETE',
-          headers: {
-            apikey: sb.anonKey,
-            Authorization: `Bearer ${sb.anonKey}`,
-          },
+          headers: buildSupabaseHeaders(sb.anonKey),
         }
       );
       return remaining;
@@ -426,12 +432,10 @@ export const createBaristaTestOrder = async (
     try {
       const res = await fetch(`${sb.url}/rest/v1/orders`, {
         method: 'POST',
-        headers: {
+        headers: buildSupabaseHeaders(sb.anonKey, {
           'Content-Type': 'application/json',
-          apikey: sb.anonKey,
-          Authorization: `Bearer ${sb.anonKey}`,
           Prefer: 'return=representation',
-        },
+        }),
         body: JSON.stringify(orderToRow(draft)),
       });
       if (res.ok) {

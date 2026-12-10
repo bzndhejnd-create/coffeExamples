@@ -109,6 +109,20 @@ const isLocalhost = (): boolean => {
   );
 };
 
+const buildSupabaseHeaders = (
+  anonKey: string,
+  extra?: Record<string, string>
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    apikey: anonKey,
+    ...extra,
+  };
+  if (anonKey.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${anonKey}`;
+  }
+  return headers;
+};
+
 export type SyncBackendMode = 'supabase' | 'local-server' | 'offline';
 
 export const fetchRemoteOrders = async (): Promise<{
@@ -121,10 +135,7 @@ export const fetchRemoteOrders = async (): Promise<{
       const res = await fetch(
         `${sb.url}/rest/v1/orders?select=*&order=created_at.desc&limit=100`,
         {
-          headers: {
-            apikey: sb.anonKey,
-            Authorization: `Bearer ${sb.anonKey}`,
-          },
+          headers: buildSupabaseHeaders(sb.anonKey),
         }
       );
       if (res.ok) {
@@ -175,12 +186,10 @@ export const createRemoteOrder = async (
     try {
       const res = await fetch(`${sb.url}/rest/v1/orders`, {
         method: 'POST',
-        headers: {
+        headers: buildSupabaseHeaders(sb.anonKey, {
           'Content-Type': 'application/json',
-          apikey: sb.anonKey,
-          Authorization: `Bearer ${sb.anonKey}`,
           Prefer: 'return=representation',
-        },
+        }),
         body: JSON.stringify(orderToRow(fallbackOrder)),
       });
       if (res.ok) {
@@ -230,11 +239,9 @@ export const patchRemoteOrder = async (
         `${sb.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}`,
         {
           method: 'PATCH',
-          headers: {
+          headers: buildSupabaseHeaders(sb.anonKey, {
             'Content-Type': 'application/json',
-            apikey: sb.anonKey,
-            Authorization: `Bearer ${sb.anonKey}`,
-          },
+          }),
           body: JSON.stringify(body),
         }
       );
