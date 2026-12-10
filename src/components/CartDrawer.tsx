@@ -11,7 +11,6 @@ import {
   Store,
   Truck,
   Sparkles,
-  ExternalLink,
   ChefHat,
   BellRing,
   Clock,
@@ -467,17 +466,7 @@ export const CartDrawer: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="w-full space-y-2.5 pt-2">
-                    <a
-                      href="/barista"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="w-full py-3.5 px-5 rounded-xl bg-[#111817] text-white text-xs sm:text-sm font-bold hover:bg-[#0A665C] transition-colors flex items-center justify-center gap-2"
-                    >
-                      Посмотреть заказ на экране бариста
-                      <ExternalLink className="w-4 h-4 text-[#6EE7C8]" />
-                    </a>
-
+                  <div className="w-full pt-2">
                     <button
                       onClick={handleClose}
                       className="w-full py-3.5 px-5 rounded-xl bg-[#0A665C] text-white text-xs sm:text-sm font-bold hover:bg-[#074E46] transition-colors cursor-pointer"

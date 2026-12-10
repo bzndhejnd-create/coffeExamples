@@ -1,9 +1,15 @@
 # Dependencies
 node_modules/
+barista-site/node_modules/
 
 # Build output
 dist/
+barista-site/dist/
 *.tsbuildinfo
+barista-site/*.tsbuildinfo
+
+# Local runtime order DB
+server/orders-db.json
 
 # Logs
 logs/
@@ -21,3 +27,6 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+barista-site/.env
+barista-site/.env.local
+barista-site/.env.*.local

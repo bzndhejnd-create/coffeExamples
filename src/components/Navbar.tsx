@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShoppingBag, Menu, X, MapPin, Monitor } from 'lucide-react';
+import { ShoppingBag, Menu, X, MapPin } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { useOrders } from '../context/OrderContext';
 import { formatPrice } from '../data/menuData';
 
 const NAV_LINKS = [
@@ -12,16 +11,9 @@ const NAV_LINKS = [
   { label: 'Кофейни на карте', href: '#contacts' },
 ];
 
-interface NavbarProps {
-  onOpenBarista: () => void;
-}
-
-export const Navbar: React.FC<NavbarProps> = ({ onOpenBarista }) => {
+export const Navbar: React.FC = () => {
   const { totalItems, totalPrice, openCart } = useCart();
-  const { orders } = useOrders();
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  const newOrdersCount = orders.filter((o) => o.status === 'new').length;
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#111817]/8">
@@ -49,7 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenBarista }) => {
         </div>
 
         {/* Center: Desktop Nav */}
-        <nav className="hidden lg:flex items-center gap-7">
+        <nav className="hidden lg:flex items-center gap-8">
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
@@ -61,22 +53,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenBarista }) => {
           ))}
         </nav>
 
-        {/* Right: POS Link + Cart Button */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onOpenBarista}
-            title="Открыть терминал приёма заказов для кофейни"
-            className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8F8F6] hover:bg-[#111817] text-[#111817] hover:text-white border border-[#111817]/10 text-xs font-bold transition-colors cursor-pointer"
-          >
-            <Monitor className="w-3.5 h-3.5 text-[#0A665C]" />
-            <span>Экран бариста</span>
-            {newOrdersCount > 0 && (
-              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#E5A91D] text-[#111817] text-[10px] font-extrabold">
-                {newOrdersCount}
-              </span>
-            )}
-          </button>
-
+        {/* Right: Cart Button */}
+        <div className="flex items-center gap-2.5">
           <motion.button
             whileTap={{ scale: 0.96 }}
             onClick={openCart}
@@ -122,21 +100,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenBarista }) => {
                   {link.label}
                 </a>
               ))}
-              <button
-                onClick={() => {
-                  setMobileOpen(false);
-                  onOpenBarista();
-                }}
-                className="mt-1 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#111817] text-white text-sm font-bold cursor-pointer"
-              >
-                <Monitor className="w-4 h-4 text-[#6EE7C8]" />
-                Экран бариста (приём заказов)
-                {newOrdersCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#E5A91D] text-[#111817] text-xs font-extrabold">
-                    {newOrdersCount}
-                  </span>
-                )}
-              </button>
             </nav>
           </motion.div>
         )}
