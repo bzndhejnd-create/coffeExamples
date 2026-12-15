@@ -21,24 +21,15 @@ create table if not exists public.orders (
   telegram_sent boolean not null default false
 );
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.orders to anon, authenticated;
+
 alter table public.orders enable row level security;
 
-create policy "Allow public insert orders"
-  on public.orders for insert
-  to anon
+drop policy if exists "Allow public all on orders" on public.orders;
+create policy "Allow public all on orders"
+  on public.orders
+  for all
+  to anon, authenticated
+  using (true)
   with check (true);
-
-create policy "Allow public select orders"
-  on public.orders for select
-  to anon
-  using (true);
-
-create policy "Allow public update orders"
-  on public.orders for update
-  to anon
-  using (true);
-
-create policy "Allow public delete orders"
-  on public.orders for delete
-  to anon
-  using (true);

@@ -4,6 +4,8 @@ const LOCAL_API_BASE =
   import.meta.env.VITE_ORDER_API_URL || 'http://localhost:3001';
 
 const SUPABASE_STORAGE_KEY = 'monaco_supabase_config_v1';
+const DEFAULT_SUPABASE_URL = 'https://gbsrcaypfidaykzufmma.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_hUEsO7Lh76Z79MqBAYKJkQ_y-wxm5Z0';
 
 export interface SupabaseConfig {
   url: string;
@@ -18,15 +20,19 @@ export const getSupabaseConfig = (): SupabaseConfig | null => {
   }
   try {
     const raw = localStorage.getItem(SUPABASE_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SupabaseConfig;
-    if (parsed.url && parsed.anonKey) {
-      return { url: parsed.url.replace(/\/$/, ''), anonKey: parsed.anonKey.trim() };
+    if (raw) {
+      const parsed = JSON.parse(raw) as SupabaseConfig;
+      if (parsed.url && parsed.anonKey) {
+        return { url: parsed.url.replace(/\/$/, ''), anonKey: parsed.anonKey.trim() };
+      }
     }
   } catch {
     // Ignore
   }
-  return null;
+  return {
+    url: DEFAULT_SUPABASE_URL,
+    anonKey: DEFAULT_SUPABASE_ANON_KEY,
+  };
 };
 
 export const saveSupabaseConfig = (config: SupabaseConfig | null): void => {
