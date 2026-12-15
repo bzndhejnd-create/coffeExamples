@@ -11,7 +11,7 @@ import {
 const LOCAL_API_BASE =
   import.meta.env.VITE_ORDER_API_URL || 'http://localhost:3001';
 
-const SUPABASE_STORAGE_KEY = 'monaco_supabase_config_v1';
+const SUPABASE_STORAGE_KEY = 'monaco_supabase_config_v2';
 const DEFAULT_SUPABASE_URL = 'https://gbsrcaypfidaykzufmma.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_hUEsO7Lh76Z79MqBAYKJkQ_y-wxm5Z0';
 const TG_STORAGE_KEY = 'monaco_barista_tg_config_v1';
@@ -20,17 +20,15 @@ const LOCAL_CACHE_KEY = 'monaco_barista_orders_prod_v1';
 export type SyncBackendMode = 'supabase' | 'local-server' | 'offline';
 
 export const getSupabaseConfig = (): SupabaseConfig | null => {
-  const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  if (envUrl && envKey) {
-    return { url: envUrl.replace(/\/$/, ''), anonKey: envKey.trim() };
-  }
   try {
     const raw = localStorage.getItem(SUPABASE_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SupabaseConfig;
       if (parsed.url && parsed.anonKey) {
-        return { url: parsed.url.replace(/\/$/, ''), anonKey: parsed.anonKey.trim() };
+        return {
+          url: parsed.url.trim().replace(/^["']+|["']+$/g, '').replace(/\/$/, ''),
+          anonKey: parsed.anonKey.trim().replace(/^["']+|["']+$/g, ''),
+        };
       }
     }
   } catch {
@@ -144,7 +142,7 @@ export const fetchBaristaOrders = async (): Promise<{
   if (sb) {
     try {
       const res = await fetch(
-        `${sb.url}/rest/v1/orders?select=*&status=neq.system_config&order=created_at.desc&limit=250`,
+        `${sb.url}/rest/v1/orders?select=*&status=not.in.(system_config,customer_profile)&order=created_at.desc&limit=250`,
         {
           headers: buildSupabaseHeaders(sb.anonKey),
         }
@@ -152,7 +150,12 @@ export const fetchBaristaOrders = async (): Promise<{
       if (res.ok) {
         const rows = (await res.json()) as SupabaseOrderRow[];
         const mapped = rows
-          .filter((r) => !r.id.startsWith('__system_') && r.status !== 'system_config')
+          .filter(
+            (r) =>
+              !r.id.startsWith('__') &&
+              r.status !== 'system_config' &&
+              r.status !== 'customer_profile'
+          )
           .map(rowToOrder);
         saveCachedOrders(mapped);
         return { mode: 'supabase', orders: mapped };

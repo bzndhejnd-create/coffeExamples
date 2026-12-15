@@ -14,8 +14,11 @@ import {
   ChefHat,
   BellRing,
   Clock,
+  ShieldCheck,
+  AlertCircle,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
 import { calculateOrderTotals, useOrders } from '../context/OrderContext';
 import { SEMEY_BRANCHES, formatPrice } from '../data/menuData';
 import { DeliveryMethod, OrderFormData, PaymentMethod } from '../types/menu';
@@ -32,16 +35,18 @@ export const CartDrawer: React.FC = () => {
     clearCart,
   } = useCart();
 
+  const { user, openAuthModal } = useAuth();
   const { placeOrder, activeCustomerOrder } = useOrders();
 
   const [step, setStep] = useState<DrawerStep>('cart');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [lastOrderNumber, setLastOrderNumber] = useState<string>('');
   const [submittedBranch, setSubmittedBranch] = useState<string>(SEMEY_BRANCHES[0].address);
   const [submittedMethod, setSubmittedMethod] = useState<DeliveryMethod>('pickup');
-  const [formData, setFormData] = useState<OrderFormData>({
-    name: '',
-    phone: '',
+  const [formData, setFormData] = useState<
+    Pick<OrderFormData, 'branch' | 'comment' | 'deliveryMethod' | 'paymentMethod'>
+  >({
     branch: SEMEY_BRANCHES[0].address,
     comment: '',
     deliveryMethod: 'pickup',
@@ -53,6 +58,7 @@ export const CartDrawer: React.FC = () => {
 
   const handleClose = () => {
     closeCart();
+    setSubmitError('');
     setTimeout(() => {
       if (step === 'success') {
         setStep('cart');
@@ -60,27 +66,51 @@ export const CartDrawer: React.FC = () => {
     }, 300);
   };
 
+  const handleProceedToCheckout = () => {
+    setSubmitError('');
+    setStep('checkout');
+  };
+
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0 || submitting) return;
 
-    setSubmitting(true);
-    const created = await placeOrder(items, formData);
-    setSubmitting(false);
+    if (!user || !user.verified) {
+      openAuthModal('register');
+      return;
+    }
 
-    setLastOrderNumber(created.orderNumber);
-    setSubmittedBranch(formData.branch);
-    setSubmittedMethod(formData.deliveryMethod);
-    clearCart();
-    setStep('success');
-    setFormData({
-      name: '',
-      phone: '',
-      branch: SEMEY_BRANCHES[0].address,
-      comment: '',
-      deliveryMethod: 'pickup',
-      paymentMethod: 'kaspi',
-    });
+    setSubmitting(true);
+    setSubmitError('');
+
+    try {
+      const created = await placeOrder(items, {
+        name: user.name,
+        phone: user.phone,
+        branch: formData.branch,
+        comment: formData.comment,
+        deliveryMethod: formData.deliveryMethod,
+        paymentMethod: formData.paymentMethod,
+      });
+
+      setSubmitting(false);
+      setLastOrderNumber(created.orderNumber);
+      setSubmittedBranch(formData.branch);
+      setSubmittedMethod(formData.deliveryMethod);
+      clearCart();
+      setStep('success');
+      setFormData((prev) => ({
+        ...prev,
+        comment: '',
+      }));
+    } catch (err) {
+      setSubmitting(false);
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Ошибка соединения с облаком кофейни. Попробуйте ещё раз.'
+      );
+    }
   };
 
   const liveStatus = activeCustomerOrder?.status ?? 'new';
@@ -245,6 +275,59 @@ export const CartDrawer: React.FC = () => {
 
               {step === 'checkout' && (
                 <form id="checkout-form" onSubmit={handleSubmitOrder} className="space-y-4">
+                  {/* Verified Account Block */}
+                  {user && user.verified ? (
+                    <div className="bg-white rounded-2xl p-4 border border-[#0A665C]/25 flex items-center justify-between">
+                      <div>
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A665C] flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Номер подтверждён
+                        </span>
+                        <p className="text-sm font-extrabold text-[#111817] mt-0.5">
+                          {user.name} • {user.phone}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal('profile')}
+                        className="text-xs font-bold text-[#0A665C] hover:underline cursor-pointer"
+                      >
+                        Профиль
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <ShieldCheck className="w-5 h-5 text-[#0A665C] shrink-0 mt-0.5" />
+                        <div className="text-xs text-[#111817]/80 leading-relaxed">
+                          <p className="font-extrabold text-[#111817]">
+                            Требуется подтверждение номера
+                          </p>
+                          <p className="mt-0.5">
+                            Войдите или зарегистрируйтесь с проверкой номера Казахстана (+7 7XX),
+                            чтобы бариста сразу принял ваш заказ.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openAuthModal('register')}
+                          className="py-2.5 px-3 rounded-xl bg-[#0A665C] text-white text-xs font-extrabold hover:bg-[#074E46] cursor-pointer"
+                        >
+                          Регистрация
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openAuthModal('login')}
+                          className="py-2.5 px-3 rounded-xl bg-white border border-[#111817]/15 text-[#111817] text-xs font-extrabold cursor-pointer"
+                        >
+                          Войти
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <label className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2">
                       Способ получения
@@ -285,7 +368,7 @@ export const CartDrawer: React.FC = () => {
                       className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
                     >
                       {formData.deliveryMethod === 'pickup'
-                        ? 'Филиал самовывоза в Семее'
+                        ? 'Выберите кофейню в Семее'
                         : 'Ближайший филиал отправки'}
                     </label>
                     <select
@@ -294,7 +377,7 @@ export const CartDrawer: React.FC = () => {
                       onChange={(e) =>
                         setFormData((prev) => ({ ...prev, branch: e.target.value }))
                       }
-                      className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm font-medium text-[#111817] focus:outline-none focus:border-[#0A665C]"
+                      className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm font-bold text-[#111817] focus:outline-none focus:border-[#0A665C]"
                     >
                       {SEMEY_BRANCHES.map((branch) => (
                         <option key={branch.id} value={branch.address}>
@@ -339,48 +422,12 @@ export const CartDrawer: React.FC = () => {
 
                   <div>
                     <label
-                      htmlFor="order-name"
-                      className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
-                    >
-                      Имя *
-                    </label>
-                    <input
-                      id="order-name"
-                      type="text"
-                      required
-                      placeholder="Например, Алина"
-                      value={formData.name}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
-                      className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm text-[#111817] placeholder:text-[#111817]/40 focus:outline-none focus:border-[#0A665C]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="order-phone"
-                      className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
-                    >
-                      Номер телефона *
-                    </label>
-                    <input
-                      id="order-phone"
-                      type="tel"
-                      required
-                      placeholder="+7 (700) 000-00-00"
-                      value={formData.phone}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
-                      className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm text-[#111817] placeholder:text-[#111817]/40 focus:outline-none focus:border-[#0A665C]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
                       htmlFor="order-comment"
                       className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
                     >
                       {formData.deliveryMethod === 'delivery'
-                        ? 'Адрес доставки и комментарий *'
-                        : 'Комментарий (добавки, пожелания)'}
+                        ? 'Точный адрес доставки и комментарий *'
+                        : 'Комментарий к напитку (добавки, пожелания)'}
                     </label>
                     <textarea
                       id="order-comment"
@@ -388,7 +435,7 @@ export const CartDrawer: React.FC = () => {
                       required={formData.deliveryMethod === 'delivery'}
                       placeholder={
                         formData.deliveryMethod === 'delivery'
-                          ? 'Улица, дом, квартира и пожелания по заказу...'
+                          ? 'Улица, дом, подъезд, квартира...'
                           : 'Например: альтернативное молоко, сироп карамель...'
                       }
                       value={formData.comment}
@@ -398,6 +445,13 @@ export const CartDrawer: React.FC = () => {
                       className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm text-[#111817] placeholder:text-[#111817]/40 focus:outline-none focus:border-[#0A665C] resize-none"
                     />
                   </div>
+
+                  {submitError && (
+                    <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{submitError}</span>
+                    </div>
+                  )}
                 </form>
               )}
 
@@ -420,8 +474,8 @@ export const CartDrawer: React.FC = () => {
                     </h3>
                     <p className="text-sm text-[#111817]/75 max-w-xs mx-auto leading-relaxed">
                       {submittedMethod === 'pickup'
-                        ? `Заказ передан бариста на филиал: ${submittedBranch}`
-                        : `Заказ передан в филиал (${submittedBranch}) для доставки.`}
+                        ? `Заказ передан на кассу филиала: ${submittedBranch}`
+                        : `Заказ передан на филиал (${submittedBranch}) для доставки.`}
                     </p>
                   </div>
 
@@ -434,7 +488,7 @@ export const CartDrawer: React.FC = () => {
                       <div className="flex items-center gap-2.5">
                         <Clock className="w-4 h-4 text-[#0A665C]" />
                         <span className="text-xs font-bold text-[#111817]">
-                          1. Отправлен на кассу кофейни
+                          1. Принят на кассе ({submittedBranch})
                         </span>
                       </div>
                       <div
@@ -502,7 +556,7 @@ export const CartDrawer: React.FC = () => {
                 </div>
                 <motion.button
                   whileTap={{ scale: 0.98 }}
-                  onClick={() => setStep('checkout')}
+                  onClick={handleProceedToCheckout}
                   className="w-full py-4 rounded-xl bg-[#0A665C] text-white text-sm font-bold hover:bg-[#074E46] transition-colors shadow-lg cursor-pointer"
                 >
                   Оформить заказ
@@ -518,15 +572,25 @@ export const CartDrawer: React.FC = () => {
                     {formatPrice(total)}
                   </span>
                 </div>
-                <motion.button
-                  whileTap={{ scale: 0.98 }}
-                  disabled={submitting}
-                  type="submit"
-                  form="checkout-form"
-                  className="w-full py-4 rounded-xl bg-[#6EE7C8] text-[#111817] text-sm font-extrabold hover:bg-[#5adbb9] transition-colors shadow-lg cursor-pointer disabled:opacity-60"
-                >
-                  {submitting ? 'Отправка заказа...' : 'Подтвердить заказ'}
-                </motion.button>
+                {user && user.verified ? (
+                  <motion.button
+                    whileTap={{ scale: 0.98 }}
+                    disabled={submitting}
+                    type="submit"
+                    form="checkout-form"
+                    className="w-full py-4 rounded-xl bg-[#6EE7C8] text-[#111817] text-sm font-extrabold hover:bg-[#5adbb9] transition-colors shadow-lg cursor-pointer disabled:opacity-60"
+                  >
+                    {submitting ? 'Отправка на кассу...' : 'Подтвердить заказ'}
+                  </motion.button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('register')}
+                    className="w-full py-4 rounded-xl bg-[#111817] text-white text-sm font-extrabold hover:bg-[#0A665C] transition-colors shadow-lg cursor-pointer"
+                  >
+                    Подтвердить номер и заказать
+                  </button>
+                )}
               </div>
             )}
           </motion.aside>

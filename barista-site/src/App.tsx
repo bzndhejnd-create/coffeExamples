@@ -236,7 +236,13 @@ const OrderCard: React.FC<{
         {/* Guest Contact Row */}
         <div className="flex items-center justify-between gap-2 pt-1">
           <div>
-            <p className="text-xs font-extrabold text-[#111817]">{order.customerName}</p>
+            <p className="text-xs font-extrabold text-[#111817] flex items-center gap-1.5">
+              {order.customerName}
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
+                <CheckCircle2 className="w-2.5 h-2.5" />
+                Тел. подтверждён
+              </span>
+            </p>
             <a
               href={`tel:${order.customerPhone}`}
               className="text-xs text-[#0A665C] font-bold hover:underline"
@@ -922,8 +928,17 @@ export function App() {
                     ))}
                   </AnimatePresence>
                   {newOrders.length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-[#111817]/15 bg-white/40 p-8 text-center text-xs text-[#111817]/50">
-                      Новых заказов на этой точке сейчас нет
+                    <div className="rounded-2xl border border-dashed border-[#111817]/15 bg-white/40 p-8 text-center text-xs text-[#111817]/55 space-y-1">
+                      <p className="font-bold">
+                        {effectiveBranch === 'ALL'
+                          ? 'Новых заказов по сети сейчас нет'
+                          : `Новых заказов на точку «${effectiveBranch}» пока нет`}
+                      </p>
+                      {effectiveBranch !== 'ALL' && (
+                        <p className="text-[11px] text-[#111817]/45">
+                          На эту кассу приходят только заказы, оформленные на адрес {effectiveBranch}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

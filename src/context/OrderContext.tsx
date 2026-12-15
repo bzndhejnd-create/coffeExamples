@@ -36,6 +36,7 @@ export const calculateOrderTotals = (
 };
 
 interface OrderContextType {
+  allOrders: Order[];
   activeCustomerOrder: Order | null;
   placeOrder: (items: CartItem[], form: OrderFormData) => Promise<Order>;
   dismissActiveCustomerOrder: () => void;
@@ -157,6 +158,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <OrderContext.Provider
       value={{
+        allOrders: orders,
         activeCustomerOrder,
         placeOrder,
         dismissActiveCustomerOrder,

@@ -3,61 +3,60 @@ import { CartItem, DeliveryMethod, Order, OrderStatus, PaymentMethod } from '../
 const LOCAL_API_BASE =
   import.meta.env.VITE_ORDER_API_URL || 'http://localhost:3001';
 
-const SUPABASE_STORAGE_KEY = 'monaco_supabase_config_v1';
-const DEFAULT_SUPABASE_URL = 'https://gbsrcaypfidaykzufmma.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_hUEsO7Lh76Z79MqBAYKJkQ_y-wxm5Z0';
+const SUPABASE_STORAGE_KEY = 'monaco_supabase_config_v2';
+export const PRIMARY_SUPABASE_URL = 'https://gbsrcaypfidaykzufmma.supabase.co';
+export const PRIMARY_SUPABASE_ANON_KEY =
+  'sb_publishable_hUEsO7Lh76Z79MqBAYKJkQ_y-wxm5Z0';
 
 export interface SupabaseConfig {
   url: string;
   anonKey: string;
 }
 
-export const getSupabaseConfig = (): SupabaseConfig | null => {
-  const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  if (envUrl && envKey) {
-    return { url: envUrl.replace(/\/$/, ''), anonKey: envKey.trim() };
-  }
+const sanitizeEnvValue = (val?: string): string =>
+  (val || '').trim().replace(/^["']+|["']+$/g, '');
+
+export const getSupabaseConfig = (): SupabaseConfig => {
   try {
     const raw = localStorage.getItem(SUPABASE_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SupabaseConfig;
       if (parsed.url && parsed.anonKey) {
-        return { url: parsed.url.replace(/\/$/, ''), anonKey: parsed.anonKey.trim() };
+        return {
+          url: sanitizeEnvValue(parsed.url).replace(/\/$/, ''),
+          anonKey: sanitizeEnvValue(parsed.anonKey),
+        };
       }
     }
   } catch {
     // Ignore
   }
+
   return {
-    url: DEFAULT_SUPABASE_URL,
-    anonKey: DEFAULT_SUPABASE_ANON_KEY,
+    url: PRIMARY_SUPABASE_URL,
+    anonKey: PRIMARY_SUPABASE_ANON_KEY,
   };
 };
 
-export const saveSupabaseConfig = (config: SupabaseConfig | null): void => {
-  try {
-    if (!config || !config.url.trim() || !config.anonKey.trim()) {
-      localStorage.removeItem(SUPABASE_STORAGE_KEY);
-    } else {
-      localStorage.setItem(
-        SUPABASE_STORAGE_KEY,
-        JSON.stringify({
-          url: config.url.trim().replace(/\/$/, ''),
-          anonKey: config.anonKey.trim(),
-        })
-      );
-    }
-  } catch {
-    // Ignore
+export const buildSupabaseHeaders = (
+  anonKey: string,
+  extra?: Record<string, string>
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    apikey: anonKey,
+    ...extra,
+  };
+  if (anonKey.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${anonKey}`;
   }
+  return headers;
 };
 
 interface SupabaseOrderRow {
   id: string;
   order_number: string;
   created_at: string;
-  status: OrderStatus;
+  status: string;
   items: CartItem[];
   subtotal: number;
   discount: number;
@@ -75,7 +74,7 @@ const rowToOrder = (r: SupabaseOrderRow): Order => ({
   id: r.id,
   orderNumber: r.order_number,
   createdAt: r.created_at,
-  status: r.status,
+  status: r.status as OrderStatus,
   items: Array.isArray(r.items) ? r.items : [],
   subtotal: r.subtotal,
   discount: r.discount,
@@ -115,20 +114,6 @@ const isLocalhost = (): boolean => {
   );
 };
 
-const buildSupabaseHeaders = (
-  anonKey: string,
-  extra?: Record<string, string>
-): Record<string, string> => {
-  const headers: Record<string, string> = {
-    apikey: anonKey,
-    ...extra,
-  };
-  if (anonKey.startsWith('eyJ')) {
-    headers.Authorization = `Bearer ${anonKey}`;
-  }
-  return headers;
-};
-
 export type SyncBackendMode = 'supabase' | 'local-server' | 'offline';
 
 export const fetchRemoteOrders = async (): Promise<{
@@ -136,35 +121,41 @@ export const fetchRemoteOrders = async (): Promise<{
   orders: Order[] | null;
 }> => {
   const sb = getSupabaseConfig();
-  if (sb) {
-    try {
-      const res = await fetch(
-        `${sb.url}/rest/v1/orders?select=*&order=created_at.desc&limit=100`,
-        {
-          headers: buildSupabaseHeaders(sb.anonKey),
-        }
-      );
-      if (res.ok) {
-        const rows = (await res.json()) as SupabaseOrderRow[];
-        return {
-          mode: 'supabase',
-          orders: rows
-            .filter((r) => !r.id.startsWith('__system_'))
-            .map(rowToOrder),
-        };
+  try {
+    const res = await fetch(
+      `${sb.url}/rest/v1/orders?select=*&status=not.in.(system_config,customer_profile)&order=created_at.desc&limit=150`,
+      {
+        headers: buildSupabaseHeaders(sb.anonKey),
       }
-    } catch {
-      // Fallback below
+    );
+    if (res.ok) {
+      const rows = (await res.json()) as SupabaseOrderRow[];
+      return {
+        mode: 'supabase',
+        orders: rows
+          .filter(
+            (r) =>
+              !r.id.startsWith('__') &&
+              r.status !== 'system_config' &&
+              r.status !== 'customer_profile'
+          )
+          .map(rowToOrder),
+      };
     }
+  } catch {
+    // Fallback below
   }
 
-  if (isLocalhost() || import.meta.env.VITE_ORDER_API_URL) {
+  if (isLocalhost()) {
     try {
       const res = await fetch(`${LOCAL_API_BASE}/api/orders`);
       if (res.ok) {
         const data = (await res.json()) as { ok?: boolean; orders?: Order[] };
         if (data.ok && Array.isArray(data.orders)) {
-          return { mode: 'local-server', orders: data.orders };
+          return {
+            mode: 'local-server',
+            orders: data.orders.filter((o) => !o.id.startsWith('__')),
+          };
         }
       }
     } catch {
@@ -179,47 +170,69 @@ export const createRemoteOrder = async (
   draft: Omit<Order, 'orderNumber'> & { orderNumber?: string },
   existingOrders: Order[]
 ): Promise<{ mode: SyncBackendMode; order: Order }> => {
+  const sb = getSupabaseConfig();
+
+  // Always fetch latest top order number directly from Supabase so two phones don't collide
+  let latestOrders = existingOrders;
+  try {
+    const latestRes = await fetch(
+      `${sb.url}/rest/v1/orders?select=order_number&status=not.in.(system_config,customer_profile)&order=created_at.desc&limit=30`,
+      { headers: buildSupabaseHeaders(sb.anonKey) }
+    );
+    if (latestRes.ok) {
+      const rows = (await latestRes.json()) as Array<{ order_number: string }>;
+      if (rows.length > 0) {
+        latestOrders = rows.map((r) => ({ orderNumber: r.order_number } as Order));
+      }
+    }
+  } catch {
+    // Use existingOrders fallback
+  }
+
   let max = 1000;
-  for (const o of existingOrders) {
-    const m = o.orderNumber.match(/(\d+)/);
+  for (const o of latestOrders) {
+    const m = (o.orderNumber || '').match(/(\d+)/);
     if (m) {
       const n = parseInt(m[1], 10);
       if (n > max) max = n;
     }
   }
-  const fallbackOrder: Order = {
+
+  const orderToSave: Order = {
     ...draft,
     orderNumber: draft.orderNumber || `#MC-${max + 1}`,
   };
 
-  const sb = getSupabaseConfig();
-  if (sb) {
-    try {
-      const res = await fetch(`${sb.url}/rest/v1/orders`, {
-        method: 'POST',
-        headers: buildSupabaseHeaders(sb.anonKey, {
-          'Content-Type': 'application/json',
-          Prefer: 'return=representation',
-        }),
-        body: JSON.stringify(orderToRow(fallbackOrder)),
-      });
-      if (res.ok) {
-        const rows = (await res.json()) as SupabaseOrderRow[];
-        if (rows[0]) {
-          return { mode: 'supabase', order: rowToOrder(rows[0]) };
-        }
+  let lastError = '';
+  try {
+    const res = await fetch(`${sb.url}/rest/v1/orders`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(sb.anonKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      }),
+      body: JSON.stringify(orderToRow(orderToSave)),
+    });
+
+    if (res.ok) {
+      const rows = (await res.json()) as SupabaseOrderRow[];
+      if (rows[0]) {
+        return { mode: 'supabase', order: rowToOrder(rows[0]) };
       }
-    } catch {
-      // Fallback
+      return { mode: 'supabase', order: orderToSave };
+    } else {
+      lastError = await res.text();
     }
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : 'Network error';
   }
 
-  if (isLocalhost() || import.meta.env.VITE_ORDER_API_URL) {
+  if (isLocalhost()) {
     try {
       const res = await fetch(`${LOCAL_API_BASE}/api/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fallbackOrder),
+        body: JSON.stringify(orderToSave),
       });
       if (res.ok) {
         const data = (await res.json()) as { ok?: boolean; order?: Order };
@@ -232,7 +245,12 @@ export const createRemoteOrder = async (
     }
   }
 
-  return { mode: 'offline', order: fallbackOrder };
+  throw new Error(
+    `Не удалось отправить заказ на сервер кофейни. Проверьте интернет и повторите попытку (${lastError.slice(
+      0,
+      80
+    )})`
+  );
 };
 
 export const patchRemoteOrder = async (
@@ -240,29 +258,27 @@ export const patchRemoteOrder = async (
   patch: Partial<Pick<Order, 'status' | 'telegramSent'>>
 ): Promise<boolean> => {
   const sb = getSupabaseConfig();
-  if (sb) {
-    try {
-      const body: Record<string, unknown> = {};
-      if (patch.status) body.status = patch.status;
-      if (typeof patch.telegramSent === 'boolean') body.telegram_sent = patch.telegramSent;
+  try {
+    const body: Record<string, unknown> = {};
+    if (patch.status) body.status = patch.status;
+    if (typeof patch.telegramSent === 'boolean') body.telegram_sent = patch.telegramSent;
 
-      const res = await fetch(
-        `${sb.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}`,
-        {
-          method: 'PATCH',
-          headers: buildSupabaseHeaders(sb.anonKey, {
-            'Content-Type': 'application/json',
-          }),
-          body: JSON.stringify(body),
-        }
-      );
-      if (res.ok) return true;
-    } catch {
-      // Fallback
-    }
+    const res = await fetch(
+      `${sb.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}`,
+      {
+        method: 'PATCH',
+        headers: buildSupabaseHeaders(sb.anonKey, {
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify(body),
+      }
+    );
+    if (res.ok) return true;
+  } catch {
+    // Fallback
   }
 
-  if (isLocalhost() || import.meta.env.VITE_ORDER_API_URL) {
+  if (isLocalhost()) {
     try {
       const res = await fetch(
         `${LOCAL_API_BASE}/api/orders/${encodeURIComponent(orderId)}`,
@@ -282,40 +298,9 @@ export const patchRemoteOrder = async (
 };
 
 export const subscribeToLocalOrderStream = (
-  onEvent: (payload: { type: string; orders: Order[]; order?: Order }) => void,
-  onStatusChange?: (connected: boolean) => void
+  _onEvent: (payload: { type: string; orders: Order[]; order?: Order }) => void,
+  _onStatusChange?: (connected: boolean) => void
 ): (() => void) => {
-  if (getSupabaseConfig()) {
-    return () => {};
-  }
-  if (!isLocalhost() && !import.meta.env.VITE_ORDER_API_URL) {
-    return () => {};
-  }
-
-  let es: EventSource | null = null;
-  try {
-    es = new EventSource(`${LOCAL_API_BASE}/api/orders/stream`);
-    es.onopen = () => onStatusChange?.(true);
-    es.onerror = () => onStatusChange?.(false);
-    es.onmessage = (evt) => {
-      try {
-        const parsed = JSON.parse(evt.data) as {
-          type: string;
-          orders: Order[];
-          order?: Order;
-        };
-        if (Array.isArray(parsed.orders)) {
-          onEvent(parsed);
-        }
-      } catch {
-        // Ignore malformed frame
-      }
-    };
-  } catch {
-    onStatusChange?.(false);
-  }
-
-  return () => {
-    es?.close();
-  };
+  // Cloud Supabase polling is active as primary source
+  return () => {};
 };
