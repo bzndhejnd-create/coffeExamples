@@ -240,7 +240,7 @@ const OrderCard: React.FC<{
               {order.customerName}
               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
                 <CheckCircle2 className="w-2.5 h-2.5" />
-                Тел. подтверждён
+                Номер РК проверен
               </span>
             </p>
             <a

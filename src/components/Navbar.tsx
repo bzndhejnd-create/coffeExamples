@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShoppingBag, Menu, X, MapPin, User, CheckCircle2 } from 'lucide-react';
+import { ShoppingBag, Menu, X, MapPin } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { useAuth } from '../context/AuthContext';
 import { formatPrice } from '../data/menuData';
 
 const NAV_LINKS = [
@@ -14,7 +13,6 @@ const NAV_LINKS = [
 
 export const Navbar: React.FC = () => {
   const { totalItems, totalPrice, openCart } = useCart();
-  const { user, openAuthModal } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
@@ -55,31 +53,16 @@ export const Navbar: React.FC = () => {
           ))}
         </nav>
 
-        {/* Right: Account Button + Cart Button */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => openAuthModal(user ? 'profile' : 'register')}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8F8F6] hover:bg-[#111817] text-[#111817] hover:text-white border border-[#111817]/10 text-xs sm:text-sm font-bold transition-colors cursor-pointer"
-          >
-            <User className="w-4 h-4 text-[#0A665C]" />
-            <span className="max-w-[100px] truncate">
-              {user ? user.name : 'Войти'}
-            </span>
-            {user?.verified && (
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#0A665C] shrink-0" />
-            )}
-          </button>
-
+        {/* Right: Cart Button */}
+        <div className="flex items-center gap-2.5">
           <motion.button
             whileTap={{ scale: 0.96 }}
             onClick={openCart}
             aria-label="Открыть корзину"
-            className="flex items-center gap-2 bg-[#0A665C] text-white px-4 sm:px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#074E46] transition-colors shadow-sm cursor-pointer"
+            className="flex items-center gap-2.5 bg-[#0A665C] text-white px-4 sm:px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-[#074E46] transition-colors shadow-sm cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 text-[#6EE7C8]" />
-            <span className="hidden xs:inline">
-              {totalItems > 0 ? formatPrice(totalPrice) : 'Корзина'}
-            </span>
+            <span>{totalItems > 0 ? formatPrice(totalPrice) : 'Корзина'}</span>
             {totalItems > 0 && (
               <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#6EE7C8] text-[#111817] text-xs font-extrabold">
                 {totalItems}

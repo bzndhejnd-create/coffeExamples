@@ -14,16 +14,35 @@ import {
   ChefHat,
   BellRing,
   Clock,
-  ShieldCheck,
   AlertCircle,
+  Phone,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { useAuth } from '../context/AuthContext';
 import { calculateOrderTotals, useOrders } from '../context/OrderContext';
 import { SEMEY_BRANCHES, formatPrice } from '../data/menuData';
 import { DeliveryMethod, OrderFormData, PaymentMethod } from '../types/menu';
+import { formatKzPhone, validateKzPhone } from '../utils/phoneUtils';
 
 type DrawerStep = 'cart' | 'checkout' | 'success';
+
+const SAVED_CONTACT_KEY = 'monaco_guest_contact_v1';
+const LAST_ORDER_TS_KEY = 'monaco_last_order_ts_v1';
+
+const loadSavedContact = (): { name: string; phone: string } => {
+  try {
+    const raw = localStorage.getItem(SAVED_CONTACT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { name?: string; phone?: string };
+      return {
+        name: parsed.name || '',
+        phone: parsed.phone || '+7 ',
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return { name: '', phone: '+7 ' };
+};
 
 export const CartDrawer: React.FC = () => {
   const {
@@ -35,26 +54,30 @@ export const CartDrawer: React.FC = () => {
     clearCart,
   } = useCart();
 
-  const { user, openAuthModal } = useAuth();
   const { placeOrder, activeCustomerOrder } = useOrders();
 
   const [step, setStep] = useState<DrawerStep>('cart');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [lastOrderNumber, setLastOrderNumber] = useState<string>('');
   const [submittedBranch, setSubmittedBranch] = useState<string>(SEMEY_BRANCHES[0].address);
   const [submittedMethod, setSubmittedMethod] = useState<DeliveryMethod>('pickup');
-  const [formData, setFormData] = useState<
-    Pick<OrderFormData, 'branch' | 'comment' | 'deliveryMethod' | 'paymentMethod'>
-  >({
-    branch: SEMEY_BRANCHES[0].address,
-    comment: '',
-    deliveryMethod: 'pickup',
-    paymentMethod: 'kaspi',
+  const [formData, setFormData] = useState<OrderFormData>(() => {
+    const saved = loadSavedContact();
+    return {
+      name: saved.name,
+      phone: saved.phone,
+      branch: SEMEY_BRANCHES[0].address,
+      comment: '',
+      deliveryMethod: 'pickup',
+      paymentMethod: 'kaspi',
+    };
   });
 
   const hasDesserts = items.some((item) => item.category === 'Десерты');
   const { subtotal, discount, total, eveningApplied } = calculateOrderTotals(items);
+  const phoneCheck = validateKzPhone(formData.phone);
 
   const handleClose = () => {
     closeCart();
@@ -75,9 +98,31 @@ export const CartDrawer: React.FC = () => {
     e.preventDefault();
     if (items.length === 0 || submitting) return;
 
-    if (!user || !user.verified) {
-      openAuthModal('register');
+    setPhoneTouched(true);
+
+    const trimmedName = formData.name.trim();
+    if (trimmedName.length < 2 || !/[a-zA-Zа-яА-ЯёЁәіңғүұқөһӘІҢҒҮҰҚӨҺ]/.test(trimmedName)) {
+      setSubmitError('Укажите ваше настоящее имя (минимум 2 буквы)');
       return;
+    }
+
+    if (!phoneCheck.valid) {
+      setSubmitError(phoneCheck.error || 'Укажите действующий номер телефона Казахстана');
+      return;
+    }
+
+    // Anti-spam cooldown (20 seconds between consecutive orders from same browser)
+    try {
+      const lastTs = Number(localStorage.getItem(LAST_ORDER_TS_KEY) || '0');
+      if (Date.now() - lastTs < 20000) {
+        const waitSec = Math.ceil((20000 - (Date.now() - lastTs)) / 1000);
+        setSubmitError(
+          `Ваш предыдущий заказ уже отправлен. Подождите ${waitSec} сек. перед следующим заказом.`
+        );
+        return;
+      }
+    } catch {
+      // Ignore
     }
 
     setSubmitting(true);
@@ -85,13 +130,20 @@ export const CartDrawer: React.FC = () => {
 
     try {
       const created = await placeOrder(items, {
-        name: user.name,
-        phone: user.phone,
-        branch: formData.branch,
-        comment: formData.comment,
-        deliveryMethod: formData.deliveryMethod,
-        paymentMethod: formData.paymentMethod,
+        ...formData,
+        name: trimmedName,
+        phone: phoneCheck.formatted,
       });
+
+      try {
+        localStorage.setItem(
+          SAVED_CONTACT_KEY,
+          JSON.stringify({ name: trimmedName, phone: phoneCheck.formatted })
+        );
+        localStorage.setItem(LAST_ORDER_TS_KEY, String(Date.now()));
+      } catch {
+        // Ignore
+      }
 
       setSubmitting(false);
       setLastOrderNumber(created.orderNumber);
@@ -101,6 +153,8 @@ export const CartDrawer: React.FC = () => {
       setStep('success');
       setFormData((prev) => ({
         ...prev,
+        name: trimmedName,
+        phone: phoneCheck.formatted,
         comment: '',
       }));
     } catch (err) {
@@ -275,59 +329,6 @@ export const CartDrawer: React.FC = () => {
 
               {step === 'checkout' && (
                 <form id="checkout-form" onSubmit={handleSubmitOrder} className="space-y-4">
-                  {/* Verified Account Block */}
-                  {user && user.verified ? (
-                    <div className="bg-white rounded-2xl p-4 border border-[#0A665C]/25 flex items-center justify-between">
-                      <div>
-                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A665C] flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Номер подтверждён
-                        </span>
-                        <p className="text-sm font-extrabold text-[#111817] mt-0.5">
-                          {user.name} • {user.phone}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openAuthModal('profile')}
-                        className="text-xs font-bold text-[#0A665C] hover:underline cursor-pointer"
-                      >
-                        Профиль
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
-                      <div className="flex items-start gap-2.5">
-                        <ShieldCheck className="w-5 h-5 text-[#0A665C] shrink-0 mt-0.5" />
-                        <div className="text-xs text-[#111817]/80 leading-relaxed">
-                          <p className="font-extrabold text-[#111817]">
-                            Требуется подтверждение номера
-                          </p>
-                          <p className="mt-0.5">
-                            Войдите или зарегистрируйтесь с проверкой номера Казахстана (+7 7XX),
-                            чтобы бариста сразу принял ваш заказ.
-                          </p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openAuthModal('register')}
-                          className="py-2.5 px-3 rounded-xl bg-[#0A665C] text-white text-xs font-extrabold hover:bg-[#074E46] cursor-pointer"
-                        >
-                          Регистрация
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openAuthModal('login')}
-                          className="py-2.5 px-3 rounded-xl bg-white border border-[#111817]/15 text-[#111817] text-xs font-extrabold cursor-pointer"
-                        >
-                          Войти
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
                   <div>
                     <label className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2">
                       Способ получения
@@ -418,6 +419,76 @@ export const CartDrawer: React.FC = () => {
                         );
                       })}
                     </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="order-name"
+                      className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
+                    >
+                      Ваше имя *
+                    </label>
+                    <input
+                      id="order-name"
+                      type="text"
+                      required
+                      placeholder="Например, Алина"
+                      value={formData.name}
+                      onChange={(e) => {
+                        setFormData((prev) => ({ ...prev, name: e.target.value }));
+                        setSubmitError('');
+                      }}
+                      className="w-full px-4 py-3 rounded-xl bg-white border border-[#111817]/12 text-sm font-semibold text-[#111817] placeholder:text-[#111817]/40 focus:outline-none focus:border-[#0A665C]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="order-phone"
+                      className="block text-xs uppercase tracking-wider text-[#111817]/60 font-bold mb-2"
+                    >
+                      Номер телефона Казахстана *
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-4 h-4 text-[#0A665C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="order-phone"
+                        type="tel"
+                        required
+                        placeholder="+7 (700) 123-45-67"
+                        value={formData.phone}
+                        onBlur={() => setPhoneTouched(true)}
+                        onChange={(e) => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            phone: formatKzPhone(e.target.value),
+                          }));
+                          setSubmitError('');
+                        }}
+                        className={`w-full pl-10 pr-4 py-3 rounded-xl bg-white border text-sm font-bold text-[#111817] placeholder:text-[#111817]/40 focus:outline-none ${
+                          phoneCheck.valid
+                            ? 'border-[#0A665C]'
+                            : phoneTouched && formData.phone.length > 3
+                            ? 'border-red-400'
+                            : 'border-[#111817]/12 focus:border-[#0A665C]'
+                        }`}
+                      />
+                    </div>
+
+                    {phoneCheck.valid ? (
+                      <p className="mt-1.5 text-xs font-bold text-[#0A665C] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        Номер проверен • оператор {phoneCheck.operator}
+                      </p>
+                    ) : (
+                      (phoneTouched || phoneCheck.digits.length === 11) &&
+                      formData.phone.length > 3 &&
+                      phoneCheck.error && (
+                        <p className="mt-1.5 text-xs font-semibold text-red-600">
+                          {phoneCheck.error}
+                        </p>
+                      )
+                    )}
                   </div>
 
                   <div>
@@ -572,25 +643,15 @@ export const CartDrawer: React.FC = () => {
                     {formatPrice(total)}
                   </span>
                 </div>
-                {user && user.verified ? (
-                  <motion.button
-                    whileTap={{ scale: 0.98 }}
-                    disabled={submitting}
-                    type="submit"
-                    form="checkout-form"
-                    className="w-full py-4 rounded-xl bg-[#6EE7C8] text-[#111817] text-sm font-extrabold hover:bg-[#5adbb9] transition-colors shadow-lg cursor-pointer disabled:opacity-60"
-                  >
-                    {submitting ? 'Отправка на кассу...' : 'Подтвердить заказ'}
-                  </motion.button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal('register')}
-                    className="w-full py-4 rounded-xl bg-[#111817] text-white text-sm font-extrabold hover:bg-[#0A665C] transition-colors shadow-lg cursor-pointer"
-                  >
-                    Подтвердить номер и заказать
-                  </button>
-                )}
+                <motion.button
+                  whileTap={{ scale: 0.98 }}
+                  disabled={submitting}
+                  type="submit"
+                  form="checkout-form"
+                  className="w-full py-4 rounded-xl bg-[#6EE7C8] text-[#111817] text-sm font-extrabold hover:bg-[#5adbb9] transition-colors shadow-lg cursor-pointer disabled:opacity-60"
+                >
+                  {submitting ? 'Отправка на кассу...' : 'Подтвердить заказ'}
+                </motion.button>
               </div>
             )}
           </motion.aside>

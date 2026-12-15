@@ -1,17 +1,32 @@
-const VALID_KZ_OPERATOR_PREFIXES = new Set([
-  '700',
-  '701',
-  '702',
-  '705',
-  '706',
-  '707',
-  '708',
-  '747',
-  '771',
-  '775',
-  '776',
-  '777',
-  '778',
+const KZ_OPERATORS: Record<string, string> = {
+  '700': 'Altel',
+  '701': 'Activ / Kcell',
+  '702': 'Activ / Kcell',
+  '705': 'Beeline',
+  '706': 'Izi',
+  '707': 'Tele2',
+  '708': 'Altel',
+  '747': 'Tele2',
+  '771': 'Beeline',
+  '775': 'Activ / Kcell',
+  '776': 'Beeline',
+  '777': 'Beeline',
+  '778': 'Activ / Kcell',
+};
+
+const FAKE_SUBSCRIBER_PATTERNS = new Set([
+  '1234567',
+  '2345678',
+  '3456789',
+  '0123456',
+  '7654321',
+  '6543210',
+  '9876543',
+  '8765432',
+  '1231231',
+  '1234321',
+  '0000001',
+  '1000000',
 ]);
 
 export const extractKzDigits = (raw: string): string => {
@@ -42,9 +57,15 @@ export const formatKzPhone = (raw: string): string => {
   return out;
 };
 
-export const validateKzPhone = (
-  input: string
-): { valid: boolean; digits: string; formatted: string; error?: string } => {
+export interface PhoneValidationResult {
+  valid: boolean;
+  digits: string;
+  formatted: string;
+  operator?: string;
+  error?: string;
+}
+
+export const validateKzPhone = (input: string): PhoneValidationResult => {
   const digits = extractKzDigits(input);
   const formatted = formatKzPhone(digits);
 
@@ -53,29 +74,71 @@ export const validateKzPhone = (
       valid: false,
       digits,
       formatted,
-      error: 'Введите полный номер телефона из 11 цифр (+7 7XX XXX-XX-XX)',
+      error: 'Введите полный номер из 11 цифр: +7 (7XX) XXX-XX-XX',
     };
   }
 
-  const operatorCode = digits.slice(1, 4);
-  if (!VALID_KZ_OPERATOR_PREFIXES.has(operatorCode)) {
+  const prefix = digits.slice(1, 4);
+  const operator = KZ_OPERATORS[prefix];
+  if (!operator) {
     return {
       valid: false,
       digits,
       formatted,
-      error: `Некорректный код оператора Казахстана (${operatorCode}). Используйте 700, 701, 702, 705, 707, 708, 747, 771, 775, 776, 777, 778.`,
+      error: `Код (${prefix}) не принадлежит мобильным операторам Казахстана`,
     };
   }
 
-  const subscriber = digits.slice(4);
-  if (/^(\d)\1{6}$/.test(subscriber) || subscriber === '1234567' || subscriber === '0000000') {
+  const subscriber = digits.slice(4); // 7 digits
+
+  // 1. Reject all identical digits (0000000 .. 9999999) or known sequential fakes
+  if (/^(\d)\1{6}$/.test(subscriber) || FAKE_SUBSCRIBER_PATTERNS.has(subscriber)) {
     return {
       valid: false,
       digits,
       formatted,
-      error: 'Укажите настоящий действующий номер телефона',
+      error: 'Похоже на вымышленный номер. Укажите действующий телефон для связи',
     };
   }
 
-  return { valid: true, digits, formatted };
+  // 2. Reject alternating 2-digit spam like 1212121, 7070707, 2323232
+  if (/^(\d)(\d)\1\2\1\2\1$/.test(subscriber)) {
+    return {
+      valid: false,
+      digits,
+      formatted,
+      error: 'Похоже на ненастоящий номер. Проверьте правильность ввода',
+    };
+  }
+
+  // 3. Reject low-entropy numbers where 6 out of 7 digits are identical (e.g. 555-55-51, 000-00-09)
+  const freq: Record<string, number> = {};
+  for (const ch of subscriber) {
+    freq[ch] = (freq[ch] || 0) + 1;
+    if (freq[ch] >= 6) {
+      return {
+        valid: false,
+        digits,
+        formatted,
+        error: 'Слишком много повторяющихся цифр. Укажите реальный номер',
+      };
+    }
+  }
+
+  // 4. Reject subscriber numbers starting with 000 (unassigned block in KZ mobile numbering)
+  if (subscriber.startsWith('000')) {
+    return {
+      valid: false,
+      digits,
+      formatted,
+      error: 'Несуществующий диапазон номера. Проверьте введённые цифры',
+    };
+  }
+
+  return {
+    valid: true,
+    digits,
+    formatted,
+    operator,
+  };
 };
