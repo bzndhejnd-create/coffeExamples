@@ -4,7 +4,6 @@ import {
   OrderItem,
   OrderStatus,
   PaymentMethod,
-  SEMEY_BRANCHES,
   SupabaseConfig,
   TelegramConfig,
 } from '../types';
@@ -16,9 +15,9 @@ const SUPABASE_STORAGE_KEY = 'monaco_supabase_config_v1';
 const DEFAULT_SUPABASE_URL = 'https://gbsrcaypfidaykzufmma.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_hUEsO7Lh76Z79MqBAYKJkQ_y-wxm5Z0';
 const TG_STORAGE_KEY = 'monaco_barista_tg_config_v1';
-const LOCAL_CACHE_KEY = 'monaco_barista_orders_cache_v1';
+const LOCAL_CACHE_KEY = 'monaco_barista_orders_prod_v1';
 
-export type SyncBackendMode = 'supabase' | 'local-server' | 'demo-local';
+export type SyncBackendMode = 'supabase' | 'local-server' | 'offline';
 
 export const getSupabaseConfig = (): SupabaseConfig | null => {
   const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -61,11 +60,25 @@ export const saveSupabaseConfig = (config: SupabaseConfig | null): void => {
   }
 };
 
+export const buildSupabaseHeaders = (
+  anonKey: string,
+  extra?: Record<string, string>
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    apikey: anonKey,
+    ...extra,
+  };
+  if (anonKey.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${anonKey}`;
+  }
+  return headers;
+};
+
 interface SupabaseOrderRow {
   id: string;
   order_number: string;
   created_at: string;
-  status: OrderStatus;
+  status: string;
   items: OrderItem[];
   subtotal: number;
   discount: number;
@@ -83,7 +96,7 @@ const rowToOrder = (r: SupabaseOrderRow): Order => ({
   id: r.id,
   orderNumber: r.order_number,
   createdAt: r.created_at,
-  status: r.status,
+  status: r.status as OrderStatus,
   items: Array.isArray(r.items) ? r.items : [],
   subtotal: r.subtotal,
   discount: r.discount,
@@ -96,126 +109,6 @@ const rowToOrder = (r: SupabaseOrderRow): Order => ({
   comment: r.comment || '',
   telegramSent: r.telegram_sent,
 });
-
-const orderToRow = (o: Order): SupabaseOrderRow => ({
-  id: o.id,
-  order_number: o.orderNumber,
-  created_at: o.createdAt,
-  status: o.status,
-  items: o.items,
-  subtotal: o.subtotal,
-  discount: o.discount,
-  total: o.total,
-  customer_name: o.customerName,
-  customer_phone: o.customerPhone,
-  delivery_method: o.deliveryMethod,
-  payment_method: o.paymentMethod,
-  branch: o.branch,
-  comment: o.comment,
-  telegram_sent: Boolean(o.telegramSent),
-});
-
-export const createDemoSeedOrders = (): Order[] => {
-  const now = Date.now();
-  return [
-    {
-      id: 'seed-1023',
-      orderNumber: '#MC-1023',
-      createdAt: new Date(now - 3 * 60 * 1000).toISOString(),
-      status: 'new',
-      items: [
-        {
-          cartKey: 'raf-bounty__400 мл',
-          id: 'raf-bounty',
-          name: 'RAF Баунти',
-          price: 1590,
-          category: 'Авторские напитки',
-          volume: '400 мл',
-          quantity: 1,
-        },
-        {
-          cartKey: 'macarons__80 г',
-          id: 'macarons',
-          name: 'Французские Макаронс',
-          price: 1550,
-          category: 'Десерты',
-          volume: '80 г',
-          quantity: 1,
-        },
-      ],
-      subtotal: 3140,
-      discount: 0,
-      total: 3140,
-      customerName: 'Айгерим',
-      customerPhone: '+7 (707) 412-88-19',
-      deliveryMethod: 'pickup',
-      paymentMethod: 'kaspi',
-      branch: SEMEY_BRANCHES[0].address,
-      comment: 'Подойду через 10 минут, сироп без лишнего сахара',
-    },
-    {
-      id: 'seed-1022',
-      orderNumber: '#MC-1022',
-      createdAt: new Date(now - 9 * 60 * 1000).toISOString(),
-      status: 'preparing',
-      items: [
-        {
-          cartKey: 'cappuccino__450 мл',
-          id: 'cappuccino',
-          name: 'Капучино',
-          price: 1250,
-          category: 'Горячий кофе',
-          volume: '450 мл',
-          quantity: 2,
-        },
-        {
-          cartKey: 'croissant__90 г',
-          id: 'croissant',
-          name: 'Сливочный круассан',
-          price: 1150,
-          category: 'Десерты',
-          volume: '90 г',
-          quantity: 2,
-        },
-      ],
-      subtotal: 4800,
-      discount: 0,
-      total: 4800,
-      customerName: 'Данияр',
-      customerPhone: '+7 (747) 905-34-10',
-      deliveryMethod: 'delivery',
-      paymentMethod: 'kaspi',
-      branch: SEMEY_BRANCHES[6].address,
-      comment: 'ул. Абая 94, БЦ, 3 этаж, офис 305',
-    },
-    {
-      id: 'seed-1021',
-      orderNumber: '#MC-1021',
-      createdAt: new Date(now - 17 * 60 * 1000).toISOString(),
-      status: 'ready',
-      items: [
-        {
-          cartKey: 'bamble-tropic__400 мл',
-          id: 'bamble-tropic',
-          name: 'BAMBLE Тропик',
-          price: 1590,
-          category: 'Авторские напитки',
-          volume: '400 мл',
-          quantity: 1,
-        },
-      ],
-      subtotal: 1590,
-      discount: 0,
-      total: 1590,
-      customerName: 'Мадина',
-      customerPhone: '+7 (700) 231-55-02',
-      deliveryMethod: 'pickup',
-      paymentMethod: 'card',
-      branch: SEMEY_BRANCHES[0].address,
-      comment: '',
-    },
-  ];
-};
 
 const isLocalhost = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -232,13 +125,7 @@ export const loadCachedOrders = (): Order[] => {
   } catch {
     // Ignore
   }
-  const seeded = createDemoSeedOrders();
-  try {
-    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(seeded));
-  } catch {
-    // Ignore
-  }
-  return seeded;
+  return [];
 };
 
 export const saveCachedOrders = (orders: Order[]): void => {
@@ -249,20 +136,6 @@ export const saveCachedOrders = (orders: Order[]): void => {
   }
 };
 
-const buildSupabaseHeaders = (
-  anonKey: string,
-  extra?: Record<string, string>
-): Record<string, string> => {
-  const headers: Record<string, string> = {
-    apikey: anonKey,
-    ...extra,
-  };
-  if (anonKey.startsWith('eyJ')) {
-    headers.Authorization = `Bearer ${anonKey}`;
-  }
-  return headers;
-};
-
 export const fetchBaristaOrders = async (): Promise<{
   mode: SyncBackendMode;
   orders: Order[];
@@ -271,14 +144,16 @@ export const fetchBaristaOrders = async (): Promise<{
   if (sb) {
     try {
       const res = await fetch(
-        `${sb.url}/rest/v1/orders?select=*&order=created_at.desc&limit=150`,
+        `${sb.url}/rest/v1/orders?select=*&status=neq.system_config&order=created_at.desc&limit=250`,
         {
           headers: buildSupabaseHeaders(sb.anonKey),
         }
       );
       if (res.ok) {
         const rows = (await res.json()) as SupabaseOrderRow[];
-        const mapped = rows.map(rowToOrder);
+        const mapped = rows
+          .filter((r) => !r.id.startsWith('__system_') && r.status !== 'system_config')
+          .map(rowToOrder);
         saveCachedOrders(mapped);
         return { mode: 'supabase', orders: mapped };
       }
@@ -293,8 +168,9 @@ export const fetchBaristaOrders = async (): Promise<{
       if (res.ok) {
         const data = (await res.json()) as { ok?: boolean; orders?: Order[] };
         if (data.ok && Array.isArray(data.orders)) {
-          saveCachedOrders(data.orders);
-          return { mode: 'local-server', orders: data.orders };
+          const clean = data.orders.filter((o) => !o.id.startsWith('__system_'));
+          saveCachedOrders(clean);
+          return { mode: 'local-server', orders: clean };
         }
       }
     } catch {
@@ -302,7 +178,7 @@ export const fetchBaristaOrders = async (): Promise<{
     }
   }
 
-  return { mode: 'demo-local', orders: loadCachedOrders() };
+  return { mode: 'offline', orders: loadCachedOrders() };
 };
 
 export const updateBaristaOrderStatus = async (
@@ -349,17 +225,31 @@ export const updateBaristaOrderStatus = async (
   return nextLocal;
 };
 
-export const clearArchivedOrders = async (currentOrders: Order[]): Promise<Order[]> => {
-  const remaining = currentOrders.filter(
-    (o) => o.status !== 'completed' && o.status !== 'cancelled'
-  );
+export const clearArchivedOrders = async (
+  currentOrders: Order[],
+  branchFilter?: string
+): Promise<Order[]> => {
+  const shouldKeep = (o: Order) => {
+    const isArchived = o.status === 'completed' || o.status === 'cancelled';
+    if (!isArchived) return true;
+    if (branchFilter && branchFilter !== 'ALL') {
+      return o.branch !== branchFilter;
+    }
+    return false;
+  };
+
+  const remaining = currentOrders.filter(shouldKeep);
   saveCachedOrders(remaining);
 
   const sb = getSupabaseConfig();
   if (sb) {
     try {
+      const branchParam =
+        branchFilter && branchFilter !== 'ALL'
+          ? `&branch=eq.${encodeURIComponent(branchFilter)}`
+          : '';
       await fetch(
-        `${sb.url}/rest/v1/orders?status=in.(completed,cancelled)`,
+        `${sb.url}/rest/v1/orders?status=in.(completed,cancelled)${branchParam}`,
         {
           method: 'DELETE',
           headers: buildSupabaseHeaders(sb.anonKey),
@@ -371,113 +261,7 @@ export const clearArchivedOrders = async (currentOrders: Order[]): Promise<Order
     }
   }
 
-  if (isLocalhost() || import.meta.env.VITE_ORDER_API_URL) {
-    try {
-      await fetch(`${LOCAL_API_BASE}/api/orders/completed`, {
-        method: 'DELETE',
-      });
-    } catch {
-      // Fallback
-    }
-  }
-
   return remaining;
-};
-
-export const createBaristaTestOrder = async (
-  branch: string,
-  currentOrders: Order[]
-): Promise<Order> => {
-  let max = 1023;
-  for (const o of currentOrders) {
-    const m = o.orderNumber.match(/(\d+)/);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (n > max) max = n;
-    }
-  }
-
-  const draft: Order = {
-    id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    orderNumber: `#MC-${max + 1}`,
-    createdAt: new Date().toISOString(),
-    status: 'new',
-    items: [
-      {
-        cartKey: 'raf-snickers__400 мл',
-        id: 'raf-snickers',
-        name: 'RAF Сникерс',
-        price: 1590,
-        category: 'Авторские напитки',
-        volume: '400 мл',
-        quantity: 1,
-      },
-      {
-        cartKey: 'mochi__50 г',
-        id: 'mochi',
-        name: 'Японские Моти',
-        price: 1170,
-        category: 'Десерты',
-        volume: '50 г',
-        quantity: 2,
-      },
-    ],
-    subtotal: 3930,
-    discount: 0,
-    total: 3930,
-    customerName: 'Тестовый гость',
-    customerPhone: '+7 (700) 578-55-44',
-    deliveryMethod: 'pickup',
-    paymentMethod: 'kaspi',
-    branch: branch === 'ALL' ? SEMEY_BRANCHES[0].address : branch,
-    comment: 'Тестовый заказ с панели бариста (кокосовое молоко)',
-  };
-
-  const sb = getSupabaseConfig();
-  if (sb) {
-    try {
-      const res = await fetch(`${sb.url}/rest/v1/orders`, {
-        method: 'POST',
-        headers: buildSupabaseHeaders(sb.anonKey, {
-          'Content-Type': 'application/json',
-          Prefer: 'return=representation',
-        }),
-        body: JSON.stringify(orderToRow(draft)),
-      });
-      if (res.ok) {
-        const rows = (await res.json()) as SupabaseOrderRow[];
-        if (rows[0]) {
-          const created = rowToOrder(rows[0]);
-          saveCachedOrders([created, ...currentOrders]);
-          return created;
-        }
-      }
-    } catch {
-      // Fallback
-    }
-  }
-
-  if (isLocalhost() || import.meta.env.VITE_ORDER_API_URL) {
-    try {
-      const res = await fetch(`${LOCAL_API_BASE}/api/orders`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { ok?: boolean; order?: Order };
-        if (data.ok && data.order) {
-          saveCachedOrders([data.order, ...currentOrders]);
-          return data.order;
-        }
-      }
-    } catch {
-      // Fallback
-    }
-  }
-
-  saveCachedOrders([draft, ...currentOrders]);
-  return draft;
 };
 
 export const subscribeToOrderStream = (
@@ -500,8 +284,9 @@ export const subscribeToOrderStream = (
           order?: Order;
         };
         if (Array.isArray(parsed.orders)) {
-          saveCachedOrders(parsed.orders);
-          onEvent(parsed);
+          const clean = parsed.orders.filter((o) => !o.id.startsWith('__system_'));
+          saveCachedOrders(clean);
+          onEvent({ ...parsed, orders: clean });
         }
       } catch {
         // Ignore

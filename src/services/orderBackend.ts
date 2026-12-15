@@ -146,7 +146,12 @@ export const fetchRemoteOrders = async (): Promise<{
       );
       if (res.ok) {
         const rows = (await res.json()) as SupabaseOrderRow[];
-        return { mode: 'supabase', orders: rows.map(rowToOrder) };
+        return {
+          mode: 'supabase',
+          orders: rows
+            .filter((r) => !r.id.startsWith('__system_'))
+            .map(rowToOrder),
+        };
       }
     } catch {
       // Fallback below
@@ -174,7 +179,7 @@ export const createRemoteOrder = async (
   draft: Omit<Order, 'orderNumber'> & { orderNumber?: string },
   existingOrders: Order[]
 ): Promise<{ mode: SyncBackendMode; order: Order }> => {
-  let max = 1023;
+  let max = 1000;
   for (const o of existingOrders) {
     const m = o.orderNumber.match(/(\d+)/);
     if (m) {

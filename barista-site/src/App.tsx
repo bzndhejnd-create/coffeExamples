@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Volume2,
   VolumeX,
-  Plus,
   Store,
   Truck,
   Phone,
@@ -22,6 +21,10 @@ import {
   LayoutGrid,
   History,
   RefreshCw,
+  Printer,
+  Search,
+  KeyRound,
+  MapPin,
 } from 'lucide-react';
 import {
   Order,
@@ -34,7 +37,6 @@ import {
 import {
   SyncBackendMode,
   clearArchivedOrders,
-  createBaristaTestOrder,
   fetchBaristaOrders,
   playBaristaChime,
   sendOrderTelegramAlert,
@@ -43,8 +45,10 @@ import {
 } from './services/baristaApi';
 import { StaffLogin } from './components/StaffLogin';
 import { IntegrationsModal } from './components/IntegrationsModal';
+import { ReceiptPrintModal } from './components/ReceiptPrintModal';
+import { PinManagementPanel } from './components/PinManagementPanel';
 
-const SESSION_KEY = 'monaco_barista_staff_session_v1';
+const SESSION_KEY = 'monaco_barista_prod_session_v1';
 const SOUND_KEY = 'monaco_barista_sound_enabled_v1';
 
 const PAYMENT_BADGES: Record<PaymentMethod, string> = {
@@ -62,6 +66,15 @@ const formatTime = (iso: string): string => {
   } catch {
     return '';
   }
+};
+
+const isSameLocalDay = (iso: string, refDate: Date): boolean => {
+  const d = new Date(iso);
+  return (
+    d.getFullYear() === refDate.getFullYear() &&
+    d.getMonth() === refDate.getMonth() &&
+    d.getDate() === refDate.getDate()
+  );
 };
 
 const getMinutesElapsed = (iso: string, nowMs: number): number => {
@@ -89,8 +102,11 @@ const buildWhatsAppLink = (order: Order): string => {
 const OrderCard: React.FC<{
   order: Order;
   nowMs: number;
+  showBranchTag: boolean;
   onStatusChange: (id: string, status: OrderStatus) => void;
-}> = ({ order, nowMs, onStatusChange }) => {
+  onPrint: (order: Order) => void;
+}> = ({ order, nowMs, showBranchTag, onStatusChange, onPrint }) => {
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const mins = getMinutesElapsed(order.createdAt, nowMs);
   const isUrgent =
     (order.status === 'new' || order.status === 'preparing') && mins >= 12;
@@ -124,6 +140,14 @@ const OrderCard: React.FC<{
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onPrint(order)}
+              title="Печать чека"
+              className="p-1.5 rounded-lg bg-[#F8F8F6] hover:bg-[#111817] text-[#111817]/70 hover:text-white border border-[#111817]/8 transition-colors cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+            </button>
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-bold ${
                 isUrgent
@@ -159,9 +183,11 @@ const OrderCard: React.FC<{
             )}
           </span>
 
-          <span className="px-2.5 py-1 rounded-lg bg-[#F8F8F6] text-[#111817]/85 text-xs font-bold border border-[#111817]/8">
-            {order.branch}
-          </span>
+          {showBranchTag && (
+            <span className="px-2.5 py-1 rounded-lg bg-[#F8F8F6] text-[#111817]/85 text-xs font-bold border border-[#111817]/8">
+              {order.branch}
+            </span>
+          )}
 
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F8F8F6] text-[#111817]/75 text-xs font-semibold border border-[#111817]/8">
             <CreditCard className="w-3 h-3 text-[#0A665C]" />
@@ -201,7 +227,7 @@ const OrderCard: React.FC<{
         {order.comment && (
           <div className="bg-[#E5A91D]/15 border border-[#E5A91D]/45 rounded-xl px-3 py-2.5 text-xs text-[#111817]">
             <span className="font-extrabold">
-              {order.deliveryMethod === 'delivery' ? 'Адрес / инфо: ' : 'Пожелание: '}
+              {order.deliveryMethod === 'delivery' ? 'Адрес доставки: ' : 'Пожелание: '}
             </span>
             {order.comment}
           </div>
@@ -259,22 +285,44 @@ const OrderCard: React.FC<{
         </div>
 
         {order.status === 'new' && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => onStatusChange(order.id, 'preparing')}
-              className="flex-1 py-3 px-4 rounded-xl bg-[#0A665C] hover:bg-[#074E46] text-white text-xs sm:text-sm font-extrabold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <ChefHat className="w-4 h-4 text-[#6EE7C8]" />
-              Принять в работу
-            </button>
-            <button
-              onClick={() => onStatusChange(order.id, 'cancelled')}
-              title="Отменить заказ"
-              className="p-3 rounded-xl bg-[#F8F8F6] hover:bg-red-50 text-[#111817]/50 hover:text-red-600 border border-[#111817]/10 cursor-pointer"
-            >
-              <XCircle className="w-4 h-4" />
-            </button>
-          </div>
+          <>
+            {confirmCancel ? (
+              <div className="flex items-center gap-2 bg-red-50 p-2 rounded-xl border border-red-200">
+                <span className="text-xs font-bold text-red-700 flex-1 pl-1">
+                  Отменить заказ?
+                </span>
+                <button
+                  onClick={() => onStatusChange(order.id, 'cancelled')}
+                  className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  Да
+                </button>
+                <button
+                  onClick={() => setConfirmCancel(false)}
+                  className="px-3 py-1.5 rounded-lg bg-white text-[#111817] text-xs font-bold border border-[#111817]/10 cursor-pointer"
+                >
+                  Нет
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => onStatusChange(order.id, 'preparing')}
+                  className="flex-1 py-3 px-4 rounded-xl bg-[#0A665C] hover:bg-[#074E46] text-white text-xs sm:text-sm font-extrabold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ChefHat className="w-4 h-4 text-[#6EE7C8]" />
+                  Принять в работу
+                </button>
+                <button
+                  onClick={() => setConfirmCancel(true)}
+                  title="Отменить заказ"
+                  className="p-3 rounded-xl bg-[#F8F8F6] hover:bg-red-50 text-[#111817]/50 hover:text-red-600 border border-[#111817]/10 cursor-pointer"
+                >
+                  <XCircle className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         {order.status === 'preparing' && (
@@ -316,7 +364,7 @@ const OrderCard: React.FC<{
 export function App() {
   const [session, setSession] = useState<StaffSession | null>(() => {
     try {
-      const saved = localStorage.getItem(SESSION_KEY);
+      const saved = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
       return saved ? (JSON.parse(saved) as StaffSession) : null;
     } catch {
       return null;
@@ -324,12 +372,12 @@ export function App() {
   });
 
   const [orders, setOrders] = useState<Order[]>([]);
-  const [backendMode, setBackendMode] = useState<SyncBackendMode>('local-server');
+  const [backendMode, setBackendMode] = useState<SyncBackendMode>('supabase');
   const [streamConnected, setStreamConnected] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState<string>(
-    () => session?.branch || 'ALL'
-  );
-  const [viewTab, setViewTab] = useState<'board' | 'analytics' | 'history'>('board');
+  const [managerBranchFilter, setManagerBranchFilter] = useState<string>('ALL');
+  const [viewTab, setViewTab] = useState<'board' | 'analytics' | 'pins' | 'history'>('board');
+  const [dateScope, setDateScope] = useState<'today' | 'all'>('today');
+  const [searchQuery, setSearchQuery] = useState('');
   const [mobileCol, setMobileCol] = useState<'new' | 'preparing' | 'ready'>('new');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
@@ -340,12 +388,17 @@ export function App() {
     }
   });
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
+  const [printingOrder, setPrintingOrder] = useState<Order | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const knownIdsRef = useRef<Set<string>>(new Set());
   const initialLoadedRef = useRef(false);
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+
+  // Enforce strict branch lock for cashier/barista role
+  const effectiveBranch =
+    session?.role === 'manager' ? managerBranchFilter : session?.branch || 'ALL';
 
   const loadOrders = useCallback(async () => {
     const res = await fetchBaristaOrders();
@@ -356,21 +409,23 @@ export function App() {
       res.orders.forEach((o) => knownIdsRef.current.add(o.id));
       initialLoadedRef.current = true;
     } else {
-      let hasBrandNew = false;
+      let hasBrandNewForRegister = false;
       for (const o of res.orders) {
         if (!knownIdsRef.current.has(o.id)) {
           knownIdsRef.current.add(o.id);
-          if (o.status === 'new') {
-            hasBrandNew = true;
+          const matchesRegister =
+            effectiveBranch === 'ALL' || o.branch === effectiveBranch;
+          if (o.status === 'new' && matchesRegister) {
+            hasBrandNewForRegister = true;
             sendOrderTelegramAlert(o);
           }
         }
       }
-      if (hasBrandNew && soundRef.current) {
+      if (hasBrandNewForRegister && soundRef.current) {
         playBaristaChime();
       }
     }
-  }, []);
+  }, [effectiveBranch]);
 
   useEffect(() => {
     if (!session) return;
@@ -384,7 +439,9 @@ export function App() {
         if (payload.type === 'NEW_ORDER' && payload.order) {
           const isNew = !knownIdsRef.current.has(payload.order.id);
           knownIdsRef.current.add(payload.order.id);
-          if (isNew) {
+          const matchesRegister =
+            effectiveBranch === 'ALL' || payload.order.branch === effectiveBranch;
+          if (isNew && matchesRegister) {
             if (soundRef.current) playBaristaChime();
             sendOrderTelegramAlert(payload.order);
           }
@@ -396,18 +453,21 @@ export function App() {
     );
 
     const pollTimer = window.setInterval(loadOrders, 3000);
-    const clockTimer = window.setInterval(() => setNowMs(Date.now()), 15000);
+    const clockTimer = window.setInterval(() => setNowMs(Date.now()), 10000);
 
     return () => {
       unsub();
       window.clearInterval(pollTimer);
       window.clearInterval(clockTimer);
     };
-  }, [session, loadOrders]);
+  }, [session, effectiveBranch, loadOrders]);
 
   const handleLogin = (nextSession: StaffSession) => {
+    initialLoadedRef.current = false;
+    knownIdsRef.current.clear();
     setSession(nextSession);
-    setSelectedBranch(nextSession.branch);
+    setManagerBranchFilter(nextSession.branch);
+    setViewTab('board');
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
     } catch {
@@ -417,8 +477,10 @@ export function App() {
 
   const handleLogout = () => {
     setSession(null);
+    setViewTab('board');
     try {
       localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
     } catch {
       // Ignore
     }
@@ -429,16 +491,8 @@ export function App() {
     setOrders(updated);
   };
 
-  const handleCreateTest = async () => {
-    const created = await createBaristaTestOrder(selectedBranch, orders);
-    knownIdsRef.current.add(created.id);
-    setOrders((prev) => [created, ...prev.filter((o) => o.id !== created.id)]);
-    if (soundEnabled) playBaristaChime();
-    sendOrderTelegramAlert(created);
-  };
-
   const handleClearArchive = async () => {
-    const remaining = await clearArchivedOrders(orders);
+    const remaining = await clearArchivedOrders(orders, effectiveBranch);
     setOrders(remaining);
   };
 
@@ -453,22 +507,42 @@ export function App() {
     if (next) playBaristaChime();
   };
 
-  const filteredOrders = useMemo(() => {
-    if (selectedBranch === 'ALL') return orders;
-    return orders.filter((o) => o.branch === selectedBranch);
-  }, [orders, selectedBranch]);
+  const scopedOrders = useMemo(() => {
+    const nowDate = new Date(nowMs);
+    return orders.filter((o) => {
+      if (effectiveBranch !== 'ALL' && o.branch !== effectiveBranch) {
+        return false;
+      }
+      // Always show active uncompleted orders even if placed right before midnight
+      const isActive =
+        o.status === 'new' || o.status === 'preparing' || o.status === 'ready';
+      if (dateScope === 'today' && !isActive && !isSameLocalDay(o.createdAt, nowDate)) {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const hit =
+          o.orderNumber.toLowerCase().includes(q) ||
+          o.customerName.toLowerCase().includes(q) ||
+          o.customerPhone.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [orders, effectiveBranch, dateScope, searchQuery, nowMs]);
 
-  const newOrders = filteredOrders.filter((o) => o.status === 'new');
-  const preparingOrders = filteredOrders.filter((o) => o.status === 'preparing');
-  const readyOrders = filteredOrders.filter((o) => o.status === 'ready');
-  const historyOrders = filteredOrders.filter(
+  const newOrders = scopedOrders.filter((o) => o.status === 'new');
+  const preparingOrders = scopedOrders.filter((o) => o.status === 'preparing');
+  const readyOrders = scopedOrders.filter((o) => o.status === 'ready');
+  const historyOrders = scopedOrders.filter(
     (o) => o.status === 'completed' || o.status === 'cancelled'
   );
 
-  // Analytics calculations
-  const validOrders = filteredOrders.filter((o) => o.status !== 'cancelled');
+  // Shift / Analytics figures
+  const validOrders = scopedOrders.filter((o) => o.status !== 'cancelled');
   const totalRevenue = validOrders.reduce((s, o) => s + o.total, 0);
-  const avgCheck = validOrders.length > 0 ? Math.round(totalRevenue / validOrders.length) : 0;
+  const avgCheck =
+    validOrders.length > 0 ? Math.round(totalRevenue / validOrders.length) : 0;
 
   const topProducts = useMemo(() => {
     const counts = new Map<string, { name: string; qty: number; sum: number }>();
@@ -485,16 +559,40 @@ export function App() {
       .slice(0, 6);
   }, [validOrders]);
 
+  const branchLeaderboard = useMemo(() => {
+    const nowDate = new Date(nowMs);
+    return SEMEY_BRANCHES.map((b) => {
+      const bOrders = orders.filter(
+        (o) =>
+          o.branch === b.address &&
+          o.status !== 'cancelled' &&
+          (dateScope === 'all' || isSameLocalDay(o.createdAt, nowDate))
+      );
+      const sum = bOrders.reduce((acc, o) => acc + o.total, 0);
+      return {
+        ...b,
+        count: bOrders.length,
+        revenue: sum,
+      };
+    }).sort((a, b) => b.revenue - a.revenue);
+  }, [orders, dateScope, nowMs]);
+
   if (!session) {
     return <StaffLogin onLogin={handleLogin} />;
   }
 
+  const isManager = session.role === 'manager';
+  const liveClockStr = new Date(nowMs).toLocaleTimeString('ru-RU', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
   return (
     <div className="min-h-screen bg-[#F2F3F1] text-[#111817] flex flex-col">
-      {/* Top Dark POS Header */}
-      <header className="sticky top-0 z-40 bg-[#111817] text-white border-b border-white/10">
+      {/* Top Dark POS Header (hidden on thermal receipt print) */}
+      <header className="sticky top-0 z-40 bg-[#111817] text-white border-b border-white/10 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Brand & Sync Indicator */}
+          {/* Left: Brand, Role & Sync Indicator */}
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-black overflow-hidden border border-[#6EE7C8]/40 shrink-0">
               <img
@@ -507,7 +605,7 @@ export function App() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm sm:text-base font-extrabold tracking-wider uppercase">
-                  MONACO BARISTA
+                  MONACO POS
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
@@ -519,39 +617,49 @@ export function App() {
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
                   {backendMode === 'supabase'
-                    ? 'Cloud Live'
+                    ? 'Облако онлайн'
                     : backendMode === 'local-server'
-                    ? 'Live Server'
-                    : 'Автономно'}
+                    ? 'Сервер онлайн'
+                    : 'Офлайн'}
+                </span>
+                <span className="hidden md:inline-block text-xs font-mono text-white/50 ml-1">
+                  {liveClockStr}
                 </span>
               </div>
-              <p className="text-[11px] text-white/55 hidden sm:block">
-                Отдельный терминал приёма заказов кофейни • г. Семей
+              <p className="text-[11px] text-[#6EE7C8] font-semibold">
+                {session.registerTitle}
               </p>
             </div>
           </div>
 
-          {/* Right: Branch selector, test order, sound, integrations, logout */}
+          {/* Right: Branch Lock/Filter, Refresh, Sound, Settings (Manager), Logout */}
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Выбор филиала"
-              value={selectedBranch}
-              onChange={(e) => setSelectedBranch(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-bold text-white focus:outline-none focus:border-[#6EE7C8] cursor-pointer"
-            >
-              <option value="ALL" className="text-[#111817]">
-                Все филиалы (8)
-              </option>
-              {SEMEY_BRANCHES.map((b) => (
-                <option key={b.id} value={b.address} className="text-[#111817]">
-                  {b.label}
+            {isManager ? (
+              <select
+                aria-label="Фильтр филиала"
+                value={managerBranchFilter}
+                onChange={(e) => setManagerBranchFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-bold text-white focus:outline-none focus:border-[#6EE7C8] cursor-pointer"
+              >
+                <option value="ALL" className="text-[#111817]">
+                  Все филиалы (8)
                 </option>
-              ))}
-            </select>
+                {SEMEY_BRANCHES.map((b) => (
+                  <option key={b.id} value={b.address} className="text-[#111817]">
+                    {b.registerCode} — {b.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/8 border border-white/10 text-xs font-bold text-white/85">
+                <MapPin className="w-3.5 h-3.5 text-[#6EE7C8]" />
+                {session.branch}
+              </span>
+            )}
 
             <button
               onClick={loadOrders}
-              title="Обновить заказы"
+              title="Обновить список заказов"
               className="p-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
@@ -559,7 +667,11 @@ export function App() {
 
             <button
               onClick={toggleSound}
-              title={soundEnabled ? 'Звук включён' : 'Звук выключен'}
+              title={
+                soundEnabled
+                  ? 'Звук новых заказов включён (нажмите для проверки/отключения)'
+                  : 'Звук отключён'
+              }
               className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                 soundEnabled
                   ? 'bg-[#0A665C] border-[#6EE7C8]/40 text-[#6EE7C8]'
@@ -573,35 +685,30 @@ export function App() {
               )}
             </button>
 
-            <button
-              onClick={() => setIntegrationsOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold cursor-pointer"
-            >
-              <Settings className="w-4 h-4 text-[#6EE7C8]" />
-              <span className="hidden md:inline">Telegram / Облако</span>
-            </button>
-
-            <button
-              onClick={handleCreateTest}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#6EE7C8] hover:bg-[#5adbb9] text-[#111817] text-xs font-extrabold cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Тест-заказ
-            </button>
+            {isManager && (
+              <button
+                onClick={() => setIntegrationsOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold cursor-pointer"
+              >
+                <Settings className="w-4 h-4 text-[#6EE7C8]" />
+                <span className="hidden md:inline">Интеграции</span>
+              </button>
+            )}
 
             <button
               onClick={handleLogout}
-              title="Закрыть смену"
-              className="p-2 rounded-xl bg-white/10 hover:bg-red-500/25 border border-white/15 text-white/75 hover:text-red-300 cursor-pointer"
+              title="Закрыть смену / Сменить кассу"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-red-500/25 border border-white/15 text-xs font-bold text-white/85 hover:text-red-200 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">Выйти</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 space-y-6">
+      {/* Main Content (hidden on thermal receipt print) */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 space-y-6 print:hidden">
         {/* KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-white rounded-2xl p-4 border border-[#111817]/8 shadow-sm">
@@ -633,62 +740,119 @@ export function App() {
           </div>
 
           <div className="bg-[#074E46] text-white rounded-2xl p-4 shadow-sm">
-            <span className="text-xs font-bold text-[#6EE7C8]">Выручка смены</span>
+            <span className="text-xs font-bold text-[#6EE7C8]">
+              {dateScope === 'today' ? 'Выручка за сегодня' : 'Выручка за период'}
+            </span>
             <p className="text-2xl sm:text-3xl font-extrabold mt-1">
               {formatPrice(totalRevenue)}
             </p>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex bg-white p-1 rounded-xl border border-[#111817]/8 shadow-xs">
-            <button
-              onClick={() => setViewTab('board')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
-                viewTab === 'board'
-                  ? 'bg-[#111817] text-white'
-                  : 'text-[#111817]/65 hover:text-[#111817]'
-              }`}
-            >
-              <LayoutGrid className="w-4 h-4" />
-              Доска заказов ({newOrders.length + preparingOrders.length + readyOrders.length})
-            </button>
+        {/* Navigation Tabs + Search + Date Filter */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex flex-wrap bg-white p-1 rounded-xl border border-[#111817]/8">
+              <button
+                onClick={() => setViewTab('board')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
+                  viewTab === 'board'
+                    ? 'bg-[#111817] text-white'
+                    : 'text-[#111817]/65 hover:text-[#111817]'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+                Заказы ({newOrders.length + preparingOrders.length + readyOrders.length})
+              </button>
 
-            <button
-              onClick={() => setViewTab('analytics')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
-                viewTab === 'analytics'
-                  ? 'bg-[#111817] text-white'
-                  : 'text-[#111817]/65 hover:text-[#111817]'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              Аналитика смены
-            </button>
+              <button
+                onClick={() => setViewTab('analytics')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
+                  viewTab === 'analytics'
+                    ? 'bg-[#111817] text-white'
+                    : 'text-[#111817]/65 hover:text-[#111817]'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                Отчёт смены
+              </button>
 
-            <button
-              onClick={() => setViewTab('history')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
-                viewTab === 'history'
-                  ? 'bg-[#111817] text-white'
-                  : 'text-[#111817]/65 hover:text-[#111817]'
-              }`}
-            >
-              <History className="w-4 h-4" />
-              Архив ({historyOrders.length})
-            </button>
+              <button
+                onClick={() => setViewTab('history')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
+                  viewTab === 'history'
+                    ? 'bg-[#111817] text-white'
+                    : 'text-[#111817]/65 hover:text-[#111817]'
+                }`}
+              >
+                <History className="w-4 h-4" />
+                Выданные ({historyOrders.length})
+              </button>
+
+              {isManager && (
+                <button
+                  onClick={() => setViewTab('pins')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
+                    viewTab === 'pins'
+                      ? 'bg-[#111817] text-white'
+                      : 'text-[#111817]/65 hover:text-[#111817]'
+                  }`}
+                >
+                  <KeyRound className="w-4 h-4" />
+                  Кассы и PIN
+                </button>
+              )}
+            </div>
+
+            {/* Today vs All Toggle */}
+            <div className="inline-flex bg-white p-1 rounded-xl border border-[#111817]/8">
+              <button
+                onClick={() => setDateScope('today')}
+                className={`px-3 py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  dateScope === 'today'
+                    ? 'bg-[#0A665C] text-white'
+                    : 'text-[#111817]/60 hover:text-[#111817]'
+                }`}
+              >
+                Сегодня
+              </button>
+              <button
+                onClick={() => setDateScope('all')}
+                className={`px-3 py-2 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  dateScope === 'all'
+                    ? 'bg-[#0A665C] text-white'
+                    : 'text-[#111817]/60 hover:text-[#111817]'
+                }`}
+              >
+                Все дни
+              </button>
+            </div>
           </div>
 
-          {viewTab === 'history' && historyOrders.length > 0 && (
-            <button
-              onClick={handleClearArchive}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#111817]/10 text-xs font-bold text-[#111817]/70 hover:text-red-600 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Очистить архив
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {viewTab !== 'pins' && (
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-[#111817]/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Поиск № заказа, имя, тел..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-[#111817]/10 text-xs sm:text-sm focus:outline-none focus:border-[#0A665C]"
+                />
+              </div>
+            )}
+
+            {isManager && viewTab === 'history' && historyOrders.length > 0 && (
+              <button
+                onClick={handleClearArchive}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#111817]/10 text-xs font-bold text-[#111817]/70 hover:text-red-600 cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Очистить архив
+              </button>
+            )}
+          </div>
         </div>
 
         {/* VIEW 1: LIVE KANBAN BOARD */}
@@ -751,13 +915,15 @@ export function App() {
                         key={o.id}
                         order={o}
                         nowMs={nowMs}
+                        showBranchTag={effectiveBranch === 'ALL'}
                         onStatusChange={handleStatusChange}
+                        onPrint={setPrintingOrder}
                       />
                     ))}
                   </AnimatePresence>
                   {newOrders.length === 0 && (
                     <div className="rounded-2xl border border-dashed border-[#111817]/15 bg-white/40 p-8 text-center text-xs text-[#111817]/50">
-                      Ожидание новых заказов с клиентского сайта...
+                      Новых заказов на этой точке сейчас нет
                     </div>
                   )}
                 </div>
@@ -788,13 +954,15 @@ export function App() {
                         key={o.id}
                         order={o}
                         nowMs={nowMs}
+                        showBranchTag={effectiveBranch === 'ALL'}
                         onStatusChange={handleStatusChange}
+                        onPrint={setPrintingOrder}
                       />
                     ))}
                   </AnimatePresence>
                   {preparingOrders.length === 0 && (
                     <div className="rounded-2xl border border-dashed border-[#111817]/15 bg-white/40 p-8 text-center text-xs text-[#111817]/50">
-                      На баре сейчас свободно
+                      На баре сейчас нет заказов в работе
                     </div>
                   )}
                 </div>
@@ -823,13 +991,15 @@ export function App() {
                         key={o.id}
                         order={o}
                         nowMs={nowMs}
+                        showBranchTag={effectiveBranch === 'ALL'}
                         onStatusChange={handleStatusChange}
+                        onPrint={setPrintingOrder}
                       />
                     ))}
                   </AnimatePresence>
                   {readyOrders.length === 0 && (
                     <div className="rounded-2xl border border-dashed border-[#111817]/15 bg-white/40 p-8 text-center text-xs text-[#111817]/50">
-                      Нет заказов, ожидающих гостя
+                      Нет заказов на стойке выдачи
                     </div>
                   )}
                 </div>
@@ -840,63 +1010,103 @@ export function App() {
 
         {/* VIEW 2: ANALYTICS */}
         {viewTab === 'analytics' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-[#111817]/8 space-y-5">
-              <h3 className="text-lg font-extrabold">Показатели смены</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-[#F8F8F6] rounded-2xl p-4">
-                  <span className="text-xs text-[#111817]/55 font-bold">Всего заказов</span>
-                  <p className="text-2xl font-extrabold mt-1">{validOrders.length}</p>
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-[#111817]/8 space-y-5">
+                <h3 className="text-lg font-extrabold">Сводка точки</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-[#F8F8F6] rounded-2xl p-4">
+                    <span className="text-xs text-[#111817]/55 font-bold">
+                      Заказов принято
+                    </span>
+                    <p className="text-2xl font-extrabold mt-1">{validOrders.length}</p>
+                  </div>
+                  <div className="bg-[#F8F8F6] rounded-2xl p-4">
+                    <span className="text-xs text-[#111817]/55 font-bold">Средний чек</span>
+                    <p className="text-2xl font-extrabold text-[#0A665C] mt-1">
+                      {formatPrice(avgCheck)}
+                    </p>
+                  </div>
+                  <div className="bg-[#F8F8F6] rounded-2xl p-4">
+                    <span className="text-xs text-[#111817]/55 font-bold">Kaspi QR</span>
+                    <p className="text-xl font-extrabold mt-1">
+                      {validOrders.filter((o) => o.paymentMethod === 'kaspi').length}
+                    </p>
+                  </div>
+                  <div className="bg-[#F8F8F6] rounded-2xl p-4">
+                    <span className="text-xs text-[#111817]/55 font-bold">
+                      Карта / Наличные
+                    </span>
+                    <p className="text-xl font-extrabold mt-1">
+                      {validOrders.filter((o) => o.paymentMethod !== 'kaspi').length}
+                    </p>
+                  </div>
                 </div>
-                <div className="bg-[#F8F8F6] rounded-2xl p-4">
-                  <span className="text-xs text-[#111817]/55 font-bold">Средний чек</span>
-                  <p className="text-2xl font-extrabold text-[#0A665C] mt-1">
-                    {formatPrice(avgCheck)}
-                  </p>
-                </div>
-                <div className="bg-[#F8F8F6] rounded-2xl p-4">
-                  <span className="text-xs text-[#111817]/55 font-bold">Самовывоз</span>
-                  <p className="text-xl font-extrabold mt-1">
-                    {validOrders.filter((o) => o.deliveryMethod === 'pickup').length}
-                  </p>
-                </div>
-                <div className="bg-[#F8F8F6] rounded-2xl p-4">
-                  <span className="text-xs text-[#111817]/55 font-bold">Доставка</span>
-                  <p className="text-xl font-extrabold mt-1">
-                    {validOrders.filter((o) => o.deliveryMethod === 'delivery').length}
-                  </p>
-                </div>
+              </div>
+
+              <div className="lg:col-span-7 bg-white rounded-3xl p-6 border border-[#111817]/8 space-y-4">
+                <h3 className="text-lg font-extrabold">Топ продаваемых позиций</h3>
+                {topProducts.length === 0 ? (
+                  <p className="text-sm text-[#111817]/55">Пока нет заказов за выбранный период</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {topProducts.map((prod, idx) => (
+                      <div
+                        key={prod.name}
+                        className="flex items-center justify-between p-3 rounded-2xl bg-[#F8F8F6]"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="w-6 h-6 rounded-lg bg-[#111817] text-[#6EE7C8] text-xs font-extrabold flex items-center justify-center">
+                            {idx + 1}
+                          </span>
+                          <span className="text-sm font-extrabold">{prod.name}</span>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs sm:text-sm">
+                          <span className="font-bold text-[#111817]/65">{prod.qty} шт.</span>
+                          <span className="font-extrabold text-[#0A665C]">
+                            {formatPrice(prod.sum)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="lg:col-span-7 bg-white rounded-3xl p-6 border border-[#111817]/8 space-y-4">
-              <h3 className="text-lg font-extrabold">Популярные позиции за смену</h3>
-              {topProducts.length === 0 ? (
-                <p className="text-sm text-[#111817]/55">Пока нет данных по продажам</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {topProducts.map((prod, idx) => (
+            {/* Manager-Only Chain Leaderboard across all 8 Semey branches */}
+            {isManager && (
+              <div className="bg-white rounded-3xl p-6 border border-[#111817]/8 space-y-4">
+                <h3 className="text-lg font-extrabold">
+                  Выручка по всем 8 филиалам Семея ({dateScope === 'today' ? 'сегодня' : 'все дни'})
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {branchLeaderboard.map((b) => (
                     <div
-                      key={prod.name}
-                      className="flex items-center justify-between p-3 rounded-2xl bg-[#F8F8F6]"
+                      key={b.id}
+                      className="p-4 rounded-2xl bg-[#F8F8F6] border border-[#111817]/6 flex flex-col justify-between gap-2"
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="w-6 h-6 rounded-lg bg-[#111817] text-[#6EE7C8] text-xs font-extrabold flex items-center justify-center">
-                          {idx + 1}
+                      <div>
+                        <span className="text-[11px] font-extrabold uppercase text-[#0A665C]">
+                          {b.registerCode}
                         </span>
-                        <span className="text-sm font-extrabold">{prod.name}</span>
+                        <p className="text-sm font-extrabold text-[#111817] mt-0.5">
+                          {b.label}
+                        </p>
                       </div>
-                      <div className="flex items-center gap-4 text-xs sm:text-sm">
-                        <span className="font-bold text-[#111817]/65">{prod.qty} шт.</span>
-                        <span className="font-extrabold text-[#0A665C]">
-                          {formatPrice(prod.sum)}
+                      <div className="flex items-baseline justify-between pt-2 border-t border-[#111817]/8">
+                        <span className="text-xs text-[#111817]/60 font-semibold">
+                          {b.count} зак.
+                        </span>
+                        <span className="text-base font-extrabold text-[#111817]">
+                          {formatPrice(b.revenue)}
                         </span>
                       </div>
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -905,7 +1115,7 @@ export function App() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {historyOrders.length === 0 ? (
               <div className="col-span-full bg-white rounded-2xl p-10 text-center border border-[#111817]/8 text-sm text-[#111817]/55">
-                Архив выданных и отменённых заказов пуст
+                Выданных и отменённых заказов за выбранный период нет
               </div>
             ) : (
               historyOrders.map((o) => (
@@ -913,18 +1123,28 @@ export function App() {
                   key={o.id}
                   order={o}
                   nowMs={nowMs}
+                  showBranchTag={effectiveBranch === 'ALL'}
                   onStatusChange={handleStatusChange}
+                  onPrint={setPrintingOrder}
                 />
               ))
             )}
           </div>
         )}
+
+        {/* VIEW 4: MANAGER PIN ADMINISTRATION */}
+        {isManager && viewTab === 'pins' && <PinManagementPanel />}
       </main>
 
       <IntegrationsModal
         isOpen={integrationsOpen}
         onClose={() => setIntegrationsOpen(false)}
         onUpdated={loadOrders}
+      />
+
+      <ReceiptPrintModal
+        order={printingOrder}
+        onClose={() => setPrintingOrder(null)}
       />
     </div>
   );
