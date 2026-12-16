@@ -2,6 +2,12 @@ export type DeliveryMethod = 'pickup' | 'delivery';
 export type PaymentMethod = 'kaspi' | 'card' | 'cash';
 export type OrderStatus = 'new' | 'preparing' | 'ready' | 'completed' | 'cancelled';
 
+export interface OrderAddon {
+  id: string;
+  name: string;
+  price: number;
+}
+
 export interface OrderItem {
   cartKey: string;
   id: string;
@@ -10,6 +16,7 @@ export interface OrderItem {
   category: string;
   image?: string;
   volume?: string;
+  addons?: OrderAddon[];
   quantity: number;
 }
 

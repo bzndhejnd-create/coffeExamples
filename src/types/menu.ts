@@ -7,24 +7,32 @@ export type MenuCategory =
 
 export interface MenuVariant {
   label: string;
+  labelKz?: string;
   price: number;
 }
 
 export interface MenuItem {
   id: string;
   name: string;
+  nameKz: string;
   description: string;
+  descriptionKz: string;
   price: number;
   category: MenuCategory;
   image: string;
   volume?: string;
   variants?: MenuVariant[];
   badge?: string;
+  badgeKz?: string;
+  allowAddons?: boolean;
 }
 
 export interface MenuAddon {
-  id: string;
+  id: 'milk' | 'alt-milk' | 'extra-shot' | 'syrup';
   name: string;
+  nameKz: string;
+  shortName: string;
+  shortNameKz: string;
   price: number;
 }
 
@@ -32,10 +40,13 @@ export interface CartItem {
   cartKey: string;
   id: string;
   name: string;
-  price: number;
+  nameKz?: string;
+  price: number; // total unit price including selected addons
+  basePrice?: number;
   category: MenuCategory;
   image: string;
   volume?: string;
+  addons?: MenuAddon[];
   quantity: number;
 }
 

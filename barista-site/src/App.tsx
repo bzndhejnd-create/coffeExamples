@@ -198,27 +198,38 @@ const OrderCard: React.FC<{
         {/* Drink & Food Items */}
         <div className="bg-[#F8F8F6] rounded-xl p-3 space-y-2 border border-[#111817]/6">
           {order.items.map((item) => (
-            <div
-              key={item.cartKey}
-              className="flex items-start justify-between gap-2 text-sm"
-            >
-              <div className="leading-snug">
-                <span className="font-extrabold text-[#111817]">{item.name}</span>
-                {item.volume && (
-                  <span className="text-xs font-semibold text-[#0A665C] ml-1.5">
-                    {item.volume}
-                  </span>
-                )}
+            <div key={item.cartKey} className="space-y-1">
+              <div className="flex items-start justify-between gap-2 text-sm">
+                <div className="leading-snug">
+                  <span className="font-extrabold text-[#111817]">{item.name}</span>
+                  {item.volume && (
+                    <span className="text-xs font-semibold text-[#0A665C] ml-1.5">
+                      {item.volume}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`px-2.5 py-0.5 rounded-lg text-xs font-extrabold shrink-0 ${
+                    item.quantity > 1
+                      ? 'bg-[#111817] text-[#6EE7C8]'
+                      : 'bg-white text-[#111817] border border-[#111817]/10'
+                  }`}
+                >
+                  ×{item.quantity}
+                </span>
               </div>
-              <span
-                className={`px-2.5 py-0.5 rounded-lg text-xs font-extrabold shrink-0 ${
-                  item.quantity > 1
-                    ? 'bg-[#111817] text-[#6EE7C8]'
-                    : 'bg-white text-[#111817] border border-[#111817]/10'
-                }`}
-              >
-                ×{item.quantity}
-              </span>
+              {item.addons && item.addons.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {item.addons.map((a) => (
+                    <span
+                      key={a.id}
+                      className="px-2 py-0.5 rounded-md bg-[#0A665C]/12 text-[#074E46] text-[11px] font-extrabold"
+                    >
+                      + {a.name}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </div>

@@ -1,15 +1,15 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { CartItem, MenuItem, MenuVariant } from '../types/menu';
+import { CartItem, MenuAddon, MenuItem, MenuVariant } from '../types/menu';
 
 interface CartContextType {
   items: CartItem[];
   isCartOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
-  addToCart: (item: MenuItem, variant?: MenuVariant) => void;
+  addToCart: (item: MenuItem, variant?: MenuVariant, addons?: MenuAddon[]) => void;
   removeFromCart: (cartKey: string) => void;
   updateQuantity: (cartKey: string, quantity: number) => void;
-  getItemQuantity: (itemId: string, volumeLabel?: string) => number;
+  getItemQuantity: (itemId: string, volumeLabel?: string, addons?: MenuAddon[]) => number;
   clearCart: () => void;
   totalItems: number;
   totalPrice: number;
@@ -17,10 +17,22 @@ interface CartContextType {
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
-const STORAGE_KEY = 'monaco_coffee_cart_v2';
+const STORAGE_KEY = 'monaco_coffee_cart_v3';
 
-export const buildCartKey = (id: string, volume?: string): string =>
-  volume ? `${id}__${volume}` : id;
+export const buildCartKey = (
+  id: string,
+  volume?: string,
+  addons?: MenuAddon[]
+): string => {
+  const addonPart =
+    addons && addons.length > 0
+      ? `__add_${addons
+          .map((a) => a.id)
+          .sort()
+          .join('+')}`
+      : '';
+  return `${id}${volume ? `__${volume}` : ''}${addonPart}`;
+};
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<CartItem[]>(() => {
@@ -45,10 +57,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const openCart = () => setIsCartOpen(true);
   const closeCart = () => setIsCartOpen(false);
 
-  const addToCart = (item: MenuItem, variant?: MenuVariant) => {
+  const addToCart = (
+    item: MenuItem,
+    variant?: MenuVariant,
+    addons?: MenuAddon[]
+  ) => {
     const resolvedVolume = variant?.label ?? item.volume;
-    const resolvedPrice = variant?.price ?? item.price;
-    const cartKey = buildCartKey(item.id, resolvedVolume);
+    const basePrice = variant?.price ?? item.price;
+    const addonsSum = (addons ?? []).reduce((sum, a) => sum + a.price, 0);
+    const resolvedPrice = basePrice + addonsSum;
+    const sortedAddons = addons && addons.length > 0 ? [...addons] : undefined;
+    const cartKey = buildCartKey(item.id, resolvedVolume, sortedAddons);
 
     setItems((prev) => {
       const existing = prev.find((i) => i.cartKey === cartKey);
@@ -63,10 +82,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cartKey,
           id: item.id,
           name: item.name,
+          nameKz: item.nameKz,
           price: resolvedPrice,
+          basePrice,
           category: item.category,
           image: item.image,
           volume: resolvedVolume,
+          addons: sortedAddons,
           quantity: 1,
         },
       ];
@@ -87,8 +109,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
-  const getItemQuantity = (itemId: string, volumeLabel?: string): number => {
-    const key = buildCartKey(itemId, volumeLabel);
+  const getItemQuantity = (
+    itemId: string,
+    volumeLabel?: string,
+    addons?: MenuAddon[]
+  ): number => {
+    const key = buildCartKey(itemId, volumeLabel, addons);
     return items.find((i) => i.cartKey === key)?.quantity ?? 0;
   };
 

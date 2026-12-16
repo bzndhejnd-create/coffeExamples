@@ -373,12 +373,15 @@ export const sendOrderTelegramAlert = async (
     `📍 Филиал: ${order.branch}`,
     `🛍 Получение: ${order.deliveryMethod === 'delivery' ? 'Доставка' : 'Самовывоз'}`,
     '',
-    ...order.items.map(
-      (i) =>
-        `• ${i.name}${i.volume ? ` (${i.volume})` : ''} × ${i.quantity} — <b>${(
-          i.price * i.quantity
-        ).toLocaleString('ru-RU')} ₸</b>`
-    ),
+    ...order.items.map((i) => {
+      const addonsText =
+        i.addons && i.addons.length > 0
+          ? ` [+ ${i.addons.map((a) => a.name).join(', ')}]`
+          : '';
+      return `• ${i.name}${i.volume ? ` (${i.volume})` : ''}${addonsText} × ${
+        i.quantity
+      } — <b>${(i.price * i.quantity).toLocaleString('ru-RU')} ₸</b>`;
+    }),
     '',
     `💰 <b>Итого: ${order.total.toLocaleString('ru-RU')} ₸</b>`,
     `👤 ${order.customerName} (${order.customerPhone})`,

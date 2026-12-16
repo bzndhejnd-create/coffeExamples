@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --color-teal-brand: #0A665C;
@@ -16,6 +17,12 @@
     font-family: var(--font-sans);
     background-color: #F8F8F6;
     color: #111817;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  html.dark {
+    background-color: #0D1312;
+    color: #F3F6F5;
   }
 }
 
@@ -34,11 +41,11 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #F8F8F6;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #0A665C40;
+  background: #0A665C55;
   border-radius: 9999px;
 }
 

@@ -2,55 +2,57 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BellRing, ChefHat, Clock, CheckCircle2, X } from 'lucide-react';
 import { useOrders } from '../context/OrderContext';
+import { usePreferences } from '../context/PreferencesContext';
 import { OrderStatus } from '../types/menu';
-
-const STATUS_META: Record<
-  OrderStatus,
-  { label: string; sub: string; bg: string; text: string; icon: typeof Clock }
-> = {
-  new: {
-    label: 'Заказ отправлен на кассу',
-    sub: 'Ожидает подтверждения бариста',
-    bg: 'bg-[#111817]',
-    text: 'text-white',
-    icon: Clock,
-  },
-  preparing: {
-    label: 'Бариста готовит ваш заказ',
-    sub: 'Свежий помол и приготовление',
-    bg: 'bg-[#0A665C]',
-    text: 'text-white',
-    icon: ChefHat,
-  },
-  ready: {
-    label: 'Ваш заказ готов!',
-    sub: 'Можно забирать на стойке выдачи',
-    bg: 'bg-[#E5A91D]',
-    text: 'text-[#111817]',
-    icon: BellRing,
-  },
-  completed: {
-    label: 'Заказ выдан',
-    sub: 'Приятного кофепития!',
-    bg: 'bg-[#074E46]',
-    text: 'text-white',
-    icon: CheckCircle2,
-  },
-  cancelled: {
-    label: 'Заказ отменён',
-    sub: 'Свяжитесь с кофейней при необходимости',
-    bg: 'bg-red-600',
-    text: 'text-white',
-    icon: X,
-  },
-};
 
 export const ActiveOrderWidget: React.FC = () => {
   const { activeCustomerOrder, dismissActiveCustomerOrder } = useOrders();
+  const { t } = usePreferences();
 
   if (!activeCustomerOrder) return null;
 
-  const meta = STATUS_META[activeCustomerOrder.status];
+  const statusMeta: Record<
+    OrderStatus,
+    { label: string; sub: string; bg: string; text: string; icon: typeof Clock }
+  > = {
+    new: {
+      label: t('Заказ отправлен на кассу', 'Тапсырыс кассаға жіберілді'),
+      sub: t('Ожидает подтверждения бариста', 'Баристаның растауын күтуде'),
+      bg: 'bg-[#111817]',
+      text: 'text-white',
+      icon: Clock,
+    },
+    preparing: {
+      label: t('Бариста готовит ваш заказ', 'Бариста тапсырысыңызды дайындауда'),
+      sub: t('Свежий помол и приготовление', 'Жаңа тартылған кофе дайындалуда'),
+      bg: 'bg-[#0A665C]',
+      text: 'text-white',
+      icon: ChefHat,
+    },
+    ready: {
+      label: t('Ваш заказ готов!', 'Тапсырысыңыз дайын!'),
+      sub: t('Можно забирать на стойке выдачи', 'Кассадан алып кетуге болады'),
+      bg: 'bg-[#E5A91D]',
+      text: 'text-[#111817]',
+      icon: BellRing,
+    },
+    completed: {
+      label: t('Заказ выдан', 'Тапсырыс берілді'),
+      sub: t('Приятного кофепития!', 'Ас болсын!'),
+      bg: 'bg-[#074E46]',
+      text: 'text-white',
+      icon: CheckCircle2,
+    },
+    cancelled: {
+      label: t('Заказ отменён', 'Тапсырыс тоқтатылды'),
+      sub: t('Свяжитесь с кофейней при необходимости', 'Қажет болса, кофейняға хабарласыңыз'),
+      bg: 'bg-red-600',
+      text: 'text-white',
+      icon: X,
+    },
+  };
+
+  const meta = statusMeta[activeCustomerOrder.status];
   const Icon = meta.icon;
 
   return (
@@ -83,14 +85,13 @@ export const ActiveOrderWidget: React.FC = () => {
 
           <button
             onClick={dismissActiveCustomerOrder}
-            aria-label="Скрыть статус заказа"
+            aria-label="Скрыть"
             className="p-1.5 rounded-lg hover:bg-black/15 opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Live 3-step bar */}
         {activeCustomerOrder.status !== 'cancelled' && (
           <div className="grid grid-cols-3 gap-1.5 mt-3">
             {(['new', 'preparing', 'ready'] as const).map((stepKey, idx) => {

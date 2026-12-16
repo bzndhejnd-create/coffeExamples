@@ -1,9 +1,12 @@
 import React from 'react';
 import { SEMEY_BRANCHES } from '../data/menuData';
+import { usePreferences } from '../context/PreferencesContext';
 
 export const Footer: React.FC = () => {
+  const { lang, t } = usePreferences();
+
   return (
-    <footer className="bg-[#111817] text-white/80 pt-14 pb-10">
+    <footer className="bg-[#111817] text-white/80 pt-14 pb-10 border-t border-white/10">
       <div className="max-w-7xl mx-auto px-4 sm:px-8">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-10 border-b border-white/10">
           {/* Brand */}
@@ -21,35 +24,37 @@ export const Footer: React.FC = () => {
               </span>
             </a>
             <p className="text-xs text-white/60 leading-relaxed">
-              Самый лучший кофе в городе. Зёрна собственной обжарки, авторские напитки
-              и десерты. Сделано с любовью в Семее.
+              {t(
+                'Самый лучший кофе в городе. Зёрна собственной обжарки, авторские напитки и десерты. Сделано с любовью в Семее.',
+                'Қаладағы ең үздік кофе. Өз қуырымымыздағы кофе дәндері, авторлық сусындар мен десерттер. Семейде сүйіспеншілікпен жасалған.'
+              )}
             </p>
           </div>
 
           {/* Navigation */}
           <div className="space-y-3">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
-              Навигация
+              {t('Навигация', 'Навигация')}
             </h4>
             <ul className="space-y-2 text-sm text-white/70">
               <li>
                 <a href="#menu" className="hover:text-[#6EE7C8] transition-colors">
-                  Онлайн-меню
+                  {t('Онлайн-меню', 'Онлайн-мәзір')}
                 </a>
               </li>
               <li>
                 <a href="#promo" className="hover:text-[#6EE7C8] transition-colors">
-                  Акция -10% после 20:00
+                  {t('Акция -10% после 20:00', '20:00 кейін -10% науқаны')}
                 </a>
               </li>
               <li>
                 <a href="#about" className="hover:text-[#6EE7C8] transition-colors">
-                  О компании
+                  {t('О компании', 'Компания туралы')}
                 </a>
               </li>
               <li>
                 <a href="#contacts" className="hover:text-[#6EE7C8] transition-colors">
-                  Кофейни на карте
+                  {t('Кофейни на карте', 'Картадағы филиалдар')}
                 </a>
               </li>
             </ul>
@@ -58,11 +63,13 @@ export const Footer: React.FC = () => {
           {/* Addresses */}
           <div className="space-y-3">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
-              Адреса в Семее
+              {t('Адреса в Семее', 'Семейдегі мекенжайлар')}
             </h4>
             <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-white/65">
               {SEMEY_BRANCHES.map((branch) => (
-                <li key={branch.id}>{branch.label}</li>
+                <li key={branch.id}>
+                  {lang === 'kz' ? branch.addressKz : branch.label}
+                </li>
               ))}
             </ul>
           </div>
@@ -70,7 +77,7 @@ export const Footer: React.FC = () => {
           {/* Contacts */}
           <div className="space-y-3">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
-              Контакты
+              {t('Контакты', 'Байланыс')}
             </h4>
             <ul className="space-y-2 text-sm text-white/70">
               <li>
@@ -88,14 +95,23 @@ export const Footer: React.FC = () => {
                   @monacocoffee.semey
                 </a>
               </li>
-              <li className="text-xs text-white/50">Ежедневно: 08:00 – 24:00</li>
+              <li className="text-xs text-white/50">
+                {t('Ежедневно: 08:00 – 24:00', 'Күн сайын: 08:00 – 24:00')}
+              </li>
             </ul>
           </div>
         </div>
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/45">
-          <p>© {new Date().getFullYear()} MONACO COFFEE • г. Семей</p>
-          <p>Зёрна собственной обжарки • Сделано с любовью</p>
+          <p>
+            © {new Date().getFullYear()} MONACO COFFEE • {t('г. Семей', 'Семей қ.')}
+          </p>
+          <p>
+            {t(
+              'Зёрна собственной обжарки • Сделано с любовью',
+              'Өз қуырымымыздағы дәндер • Сүйіспеншілікпен жасалған'
+            )}
+          </p>
         </div>
       </div>
     </footer>

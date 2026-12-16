@@ -43,8 +43,12 @@ export const formatOrderTelegramHtml = (order: Order): string => {
   const itemsLines = order.items
     .map((item) => {
       const vol = item.volume ? ` (${escapeHtml(item.volume)})` : '';
+      const addonsStr =
+        item.addons && item.addons.length > 0
+          ? ` [+ ${escapeHtml(item.addons.map((a) => a.name).join(', '))}]`
+          : '';
       const lineTotal = (item.price * item.quantity).toLocaleString('ru-RU');
-      return `• ${escapeHtml(item.name)}${vol} × ${item.quantity} — <b>${lineTotal} ₸</b>`;
+      return `• ${escapeHtml(item.name)}${vol}${addonsStr} × ${item.quantity} — <b>${lineTotal} ₸</b>`;
     })
     .join('\n');
 

@@ -81,6 +81,11 @@ export const ReceiptPrintModal: React.FC<ReceiptPrintModalProps> = ({
                 <div className="font-bold">
                   {item.name} {item.volume ? `(${item.volume})` : ''}
                 </div>
+                {item.addons && item.addons.length > 0 && (
+                  <div className="text-[11px] text-[#111817]/75">
+                    + {item.addons.map((a) => a.name).join(', ')}
+                  </div>
+                )}
                 <div className="flex justify-between text-[#111817]/80">
                   <span>
                     {item.quantity} x {formatPrice(item.price)}
