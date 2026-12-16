@@ -116,6 +116,41 @@ const isLocalhost = (): boolean => {
 
 export type SyncBackendMode = 'supabase' | 'local-server' | 'offline';
 
+export const fetchSingleRemoteOrder = async (
+  orderId: string
+): Promise<Order | null> => {
+  const sb = getSupabaseConfig();
+  try {
+    const res = await fetch(
+      `${sb.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&select=*&limit=1`,
+      {
+        headers: buildSupabaseHeaders(sb.anonKey),
+      }
+    );
+    if (res.ok) {
+      const rows = (await res.json()) as SupabaseOrderRow[];
+      return rows[0] ? rowToOrder(rows[0]) : null;
+    }
+  } catch {
+    // Fallback below
+  }
+
+  if (isLocalhost()) {
+    try {
+      const res = await fetch(`${LOCAL_API_BASE}/api/orders`);
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; orders?: Order[] };
+        const found = data.orders?.find((o) => o.id === orderId);
+        return found ?? null;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  return null;
+};
+
 export const fetchRemoteOrders = async (): Promise<{
   mode: SyncBackendMode;
   orders: Order[] | null;

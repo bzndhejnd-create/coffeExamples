@@ -3,13 +3,12 @@ import { CartItem, Order, OrderFormData } from '../types/menu';
 import { sendOrderToTelegram } from '../services/telegramService';
 import {
   createRemoteOrder,
-  fetchRemoteOrders,
+  fetchSingleRemoteOrder,
   patchRemoteOrder,
-  subscribeToLocalOrderStream,
 } from '../services/orderBackend';
 
-const ORDERS_STORAGE_KEY = 'monaco_customer_orders_cache_v1';
-const ACTIVE_ORDER_KEY = 'monaco_active_customer_order_v1';
+const ACTIVE_ORDER_CACHE_KEY = 'monaco_active_order_data_v1';
+const ACTIVE_ORDER_ID_KEY = 'monaco_active_customer_order_v1';
 
 export const isEveningDiscountTime = (): boolean => {
   const hour = new Date().getHours();
@@ -26,7 +25,8 @@ export const calculateOrderTotals = (
     .filter((item) => item.category === 'Десерты')
     .reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  const discount = eveningActive && dessertSubtotal > 0 ? Math.round(dessertSubtotal * 0.1) : 0;
+  const discount =
+    eveningActive && dessertSubtotal > 0 ? Math.round(dessertSubtotal * 0.1) : 0;
   return {
     subtotal,
     discount,
@@ -36,7 +36,6 @@ export const calculateOrderTotals = (
 };
 
 interface OrderContextType {
-  allOrders: Order[];
   activeCustomerOrder: Order | null;
   placeOrder: (items: CartItem[], form: OrderFormData) => Promise<Order>;
   dismissActiveCustomerOrder: () => void;
@@ -45,64 +44,67 @@ interface OrderContextType {
 const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
 export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [orders, setOrders] = useState<Order[]>(() => {
+  const [activeCustomerOrderId, setActiveCustomerOrderId] = useState<string | null>(() => {
     try {
-      const saved = localStorage.getItem(ORDERS_STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as Order[]) : [];
+      return localStorage.getItem(ACTIVE_ORDER_ID_KEY);
     } catch {
-      return [];
+      return null;
     }
   });
 
-  const [activeCustomerOrderId, setActiveCustomerOrderId] = useState<string | null>(() => {
+  const [activeCustomerOrder, setActiveCustomerOrder] = useState<Order | null>(() => {
     try {
-      return localStorage.getItem(ACTIVE_ORDER_KEY);
+      const saved = localStorage.getItem(ACTIVE_ORDER_CACHE_KEY);
+      return saved ? (JSON.parse(saved) as Order) : null;
     } catch {
       return null;
     }
   });
 
   useEffect(() => {
-    let active = true;
+    if (!activeCustomerOrderId) {
+      setActiveCustomerOrder(null);
+      return;
+    }
 
-    const load = async () => {
-      const res = await fetchRemoteOrders();
-      if (active && res.orders) {
-        setOrders(res.orders);
+    let mounted = true;
+
+    const pollMyOrder = async () => {
+      const remote = await fetchSingleRemoteOrder(activeCustomerOrderId);
+      if (mounted && remote) {
+        setActiveCustomerOrder(remote);
         try {
-          localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(res.orders));
+          localStorage.setItem(ACTIVE_ORDER_CACHE_KEY, JSON.stringify(remote));
         } catch {
           // Ignore
         }
       }
     };
 
-    load();
+    pollMyOrder();
 
-    // Instant SSE updates from local order server
-    const unsubscribeStream = subscribeToLocalOrderStream((payload) => {
-      if (!active) return;
-      setOrders(payload.orders);
-      try {
-        localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(payload.orders));
-      } catch {
-        // Ignore
-      }
-    });
+    // Stop polling once terminal state reached
+    if (
+      activeCustomerOrder &&
+      activeCustomerOrder.id === activeCustomerOrderId &&
+      (activeCustomerOrder.status === 'completed' ||
+        activeCustomerOrder.status === 'cancelled')
+    ) {
+      return () => {
+        mounted = false;
+      };
+    }
 
-    // Periodic poll (supports Supabase cloud sync + resilient reconnect)
-    const timer = window.setInterval(load, 3000);
-
+    const timer = window.setInterval(pollMyOrder, 3000);
     return () => {
-      active = false;
-      unsubscribeStream();
+      mounted = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [activeCustomerOrderId, activeCustomerOrder?.status]);
 
   const placeOrder = async (items: CartItem[], form: OrderFormData): Promise<Order> => {
     const { subtotal, discount, total } = calculateOrderTotals(items);
-    const id = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     const { order: createdOrder } = await createRemoteOrder(
       {
@@ -120,16 +122,15 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         branch: form.branch,
         comment: form.comment.trim(),
       },
-      orders
+      activeCustomerOrder ? [activeCustomerOrder] : []
     );
 
-    const nextOrders = [createdOrder, ...orders.filter((o) => o.id !== createdOrder.id)];
-    setOrders(nextOrders);
+    setActiveCustomerOrder(createdOrder);
     setActiveCustomerOrderId(createdOrder.id);
 
     try {
-      localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(nextOrders));
-      localStorage.setItem(ACTIVE_ORDER_KEY, createdOrder.id);
+      localStorage.setItem(ACTIVE_ORDER_CACHE_KEY, JSON.stringify(createdOrder));
+      localStorage.setItem(ACTIVE_ORDER_ID_KEY, createdOrder.id);
     } catch {
       // Ignore
     }
@@ -145,20 +146,18 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const dismissActiveCustomerOrder = () => {
     setActiveCustomerOrderId(null);
+    setActiveCustomerOrder(null);
     try {
-      localStorage.removeItem(ACTIVE_ORDER_KEY);
+      localStorage.removeItem(ACTIVE_ORDER_ID_KEY);
+      localStorage.removeItem(ACTIVE_ORDER_CACHE_KEY);
     } catch {
       // Ignore
     }
   };
 
-  const activeCustomerOrder =
-    orders.find((o) => o.id === activeCustomerOrderId) ?? null;
-
   return (
     <OrderContext.Provider
       value={{
-        allOrders: orders,
         activeCustomerOrder,
         placeOrder,
         dismissActiveCustomerOrder,
